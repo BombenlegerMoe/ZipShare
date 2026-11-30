@@ -3,6 +3,7 @@ package dev.zipshare.data
 import dev.zipshare.data.model.Profile
 import dev.zipshare.data.net.ZiplineClients
 import dev.zipshare.data.prefs.SecureStore
+import dev.zipshare.data.prefs.isPermanentLoss
 import dev.zipshare.log.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
@@ -56,29 +58,15 @@ class ProfileRepository @Inject constructor(
         list.firstOrNull { it.id == id } ?: list.firstOrNull()
     }
 
-    /**
-     * The stored list could not be read. Writing now would replace every saved server with
-     * whatever this session added, so writes are held back until the next start reads it fine.
-     */
-    @Volatile
-    private var loadFailed = false
-
     init {
         scope.launch {
-            // A few tries: a Keystore hiccup right after boot is usually gone a moment later.
-            var loaded: List<Profile>? = null
-            for (attempt in 1..3) {
-                loaded = load() ?: run { delay(500L * attempt); null }
-                if (loaded != null) break
-            }
-            if (loaded == null) {
-                loadFailed = true
-                AppLog.log("profile", "could not read saved servers; not overwriting them")
-            }
+            val stored = load()
             val storedActive = runCatching { secure.getString(KEY_ACTIVE) }.getOrNull()
-            _profiles.value = loaded.orEmpty()
-            _activeId.value = storedActive
+            _profiles.update { session -> mergeLoaded(stored, session) }
+            _activeId.compareAndSet(null, storedActive)
             _ready.value = true
+            // Changes made while the read was still failing were held back; save them now.
+            if (_profiles.value != stored) persist()
         }
     }
 
@@ -99,7 +87,7 @@ class ProfileRepository @Inject constructor(
     fun upsert(profile: Profile) {
         var existed = false
         // Atomic: the worker and the UI can both change the list at the same moment.
-        val next = _profiles.updateAndGet { list ->
+        _profiles.update { list ->
             existed = list.any { it.id == profile.id }
             if (existed) list.map { if (it.id == profile.id) profile else it } else list + profile
         }
@@ -107,7 +95,7 @@ class ProfileRepository @Inject constructor(
         AppLog.log("profile", "${if (existed) "updated" else "added"} '${profile.label}'")
         clients.invalidate(profile.id)
         if (_activeId.value == null) setActive(profile.id)
-        persist(next)
+        persist()
     }
 
     fun delete(id: String) {
@@ -115,7 +103,7 @@ class ProfileRepository @Inject constructor(
         val next = _profiles.updateAndGet { list -> list.filterNot { it.id == id } }
         clients.invalidate(id)
         if (_activeId.value == id) setActive(next.firstOrNull()?.id)
-        persist(next)
+        persist()
     }
 
     fun setActive(id: String?) {
@@ -132,16 +120,36 @@ class ProfileRepository @Inject constructor(
         byId(id)?.let { upsert(it.copy(authenticated = false)) }
     }
 
-    /** Null when the stored list exists but could not be read; empty when there is none. */
-    private fun load(): List<Profile>? = runCatching {
-        secure.getString(KEY_PROFILES)
-            ?.let { json.decodeFromString(ListSerializer(Profile.serializer()), it) }
-            .orEmpty()
-    }.getOrNull()
+    /**
+     * Retries until the Keystore answers: an empty list here would look like "no servers" and the
+     * next save would replace them. Only data that is gone for good counts as empty.
+     */
+    private suspend fun load(): List<Profile> {
+        var wait = 500L
+        while (true) {
+            val e = try {
+                return secure.getString(KEY_PROFILES)
+                    ?.let { json.decodeFromString(ListSerializer(Profile.serializer()), it) }
+                    .orEmpty()
+            } catch (e: Exception) {
+                e
+            }
+            // Class only - a decode error quotes its input, which holds the tokens.
+            AppLog.log("profile", "could not read saved servers: ${e.javaClass.simpleName}")
+            if (isPermanentLoss(e)) {
+                secure.flagReset()
+                return emptyList()
+            }
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(30_000L)
+        }
+    }
 
-    private fun persist(list: List<Profile>) {
-        if (loadFailed) return
+    /** Held back until the stored list is known, so a write can never replace an unread one. */
+    private fun persist() {
+        if (!_ready.value) return
         scope.launch(writes) {
+            val list = _profiles.value
             secure.putString(KEY_PROFILES, json.encodeToString(ListSerializer(Profile.serializer()), list))
         }
     }
@@ -151,3 +159,7 @@ class ProfileRepository @Inject constructor(
         const val KEY_ACTIVE = "active_profile"
     }
 }
+
+/** What was saved, plus what was added before the save could be read; the newer copy wins. */
+internal fun mergeLoaded(stored: List<Profile>, session: List<Profile>): List<Profile> =
+    stored.filterNot { old -> session.any { it.id == old.id } } + session
