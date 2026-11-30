@@ -48,7 +48,9 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
 
 android {
     namespace = "dev.zipshare"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "dev.zipshare"
@@ -56,8 +58,8 @@ android {
         targetSdk = 36
         // versionCode is what Android compares to decide an upgrade; versionName is only a label.
         // It must increase for an existing install to accept the new APK.
-        versionCode = 22
-        versionName = "1.4.14"
+        versionCode = 23
+        versionName = "1.4.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -85,7 +87,7 @@ android {
         // the toolchain supports.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
 
-        // compileSdk is 37 because current androidx requires it; targetSdk stays 36 on purpose.
+        // compileSdk is 37.1 because current androidx requires it; targetSdk stays 36 on purpose.
         // Raising it opts into Android 17 behaviour changes, which deserve their own device pass.
         disable += "OldTargetApi"
 
