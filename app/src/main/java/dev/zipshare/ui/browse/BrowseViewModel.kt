@@ -61,8 +61,6 @@ data class BrowseState(
     val folderFilterName: String? = null,
     /** False until a file page has actually arrived, so the first load is never skipped. */
     val filesLoaded: Boolean = false,
-    /** Server the loaded page came from; a switch must not keep showing the old server's files. */
-    val filesProfileId: String? = null,
     // --- sorting / searching ---
     val sort: FileSort = FileSort.CREATED,
     val ascending: Boolean = false,
@@ -114,7 +112,25 @@ class BrowseViewModel @Inject constructor(
         viewModelScope.launch {
             profiles.active
                 .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collect { _state.value = _state.value.copy(active = it) }
+                .collect {
+                    // Nothing of the old server may stay: its ids and its role mean nothing here.
+                    _state.value = _state.value.copy(
+                        active = it,
+                        me = null,
+                        loading = false,
+                        files = emptyList(),
+                        page = 1,
+                        totalPages = 1,
+                        filesLoaded = false,
+                        selected = emptySet(),
+                        selecting = false,
+                        tags = emptyList(),
+                        folders = emptyList(),
+                        urls = emptyList(),
+                        users = emptyList(),
+                        usersLoaded = false,
+                    )
+                }
         }
     }
 
@@ -159,7 +175,7 @@ class BrowseViewModel @Inject constructor(
 
     fun loadFiles(page: Int = _state.value.page, folder: String? = _state.value.folderFilter) {
         filesJob?.cancel()
-        filesJob = launchWithProfile { api, p ->
+        filesJob = launchWithProfile { api, _ ->
             val s = _state.value
             val query = s.search.trim().takeIf { it.isNotEmpty() }
             val result = api.files(
@@ -179,7 +195,6 @@ class BrowseViewModel @Inject constructor(
                 totalPages = result.pages ?: 1,
                 folderFilter = folder,
                 filesLoaded = true,
-                filesProfileId = p.id,
             )
         }
     }
@@ -194,20 +209,11 @@ class BrowseViewModel @Inject constructor(
      */
     fun setFolderFilter(id: String?, name: String?) {
         val s = _state.value
-        if (!shouldReload(s.filesLoaded, s.folderFilter, id, s.filesProfileId, profiles.activeNow()?.id)) {
-            // Same folder on the same server, already loaded: keep whatever page the user is on.
+        if (!shouldReload(s.filesLoaded, s.folderFilter, id)) {
+            // Same folder, already loaded: keep whatever page the user is on.
             return
         }
-        val switched = s.filesProfileId != null && s.filesProfileId != profiles.activeNow()?.id
-        _state.value = s.copy(
-            folderFilter = id,
-            folderFilterName = name,
-            page = 1,
-            // Ids from the old server mean nothing on the new one.
-            files = if (switched) emptyList() else s.files,
-            selected = if (switched) emptySet() else s.selected,
-            selecting = s.selecting && !switched,
-        )
+        _state.value = s.copy(folderFilter = id, folderFilterName = name, page = 1)
         loadFiles(page = 1, folder = id)
     }
 
@@ -459,8 +465,19 @@ class BrowseViewModel @Inject constructor(
         _state.value = _state.value.copy(urls = _state.value.urls.filterNot { it.id == url.id })
     }
 
-    private fun launchWithProfile(block: suspend (api: ZiplineApi, p: Profile) -> Unit) =
-        _state.callActive(viewModelScope, profiles, clients, { l, e -> copy(loading = l, error = e) }, block)
+    /** Screens start several calls at once; the first to finish must not end the loading state. */
+    private var running = 0
+
+    private fun launchWithProfile(block: suspend (api: ZiplineApi, p: Profile) -> Unit): Job {
+        running++
+        return _state.callActive(
+            viewModelScope,
+            profiles,
+            clients,
+            { l, e -> copy(loading = l || running > 1, error = e) },
+            block,
+        ).apply { invokeOnCompletion { running-- } }
+    }
 
     companion object {
         private const val PER_PAGE = 24
@@ -469,12 +486,7 @@ class BrowseViewModel @Inject constructor(
          * Whether [setFolderFilter] should discard the current page and reload from page 1.
          * Pure so the "don't reset on every return to the screen" rule can be unit tested.
          */
-        internal fun shouldReload(
-            loaded: Boolean,
-            current: String?,
-            requested: String?,
-            loadedProfile: String? = null,
-            activeProfile: String? = null,
-        ): Boolean = !loaded || current != requested || loadedProfile != activeProfile
+        internal fun shouldReload(loaded: Boolean, current: String?, requested: String?): Boolean =
+            !loaded || current != requested
     }
 }

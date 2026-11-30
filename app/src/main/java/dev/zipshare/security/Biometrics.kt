@@ -1,7 +1,9 @@
 package dev.zipshare.security
 
+import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -10,7 +12,14 @@ import dev.zipshare.log.AppLog
 
 object Biometrics {
 
-    const val AUTHENTICATORS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+    val AUTHENTICATORS = lockAuthenticators(Build.VERSION.SDK_INT)
+
+    /**
+     * Android 9 and 10 do not support strong biometrics together with the device credential; asked
+     * for it they answer "unsupported", which read as "no credential enrolled" and never locked.
+     */
+    internal fun lockAuthenticators(sdk: Int): Int =
+        (if (sdk in 28..29) BIOMETRIC_WEAK else BIOMETRIC_STRONG) or DEVICE_CREDENTIAL
 
     fun available(activity: FragmentActivity): Boolean =
         BiometricManager.from(activity).canAuthenticate(AUTHENTICATORS) ==

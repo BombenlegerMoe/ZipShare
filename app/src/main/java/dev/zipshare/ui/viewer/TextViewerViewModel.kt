@@ -68,7 +68,12 @@ class TextViewerViewModel @Inject constructor(
     private val _state = MutableStateFlow(TextViewerState())
     val state: StateFlow<TextViewerState> = _state
 
+    private var loadedOnce = false
+
+    /** Once per viewer: the screen calls this again after an unlock, which must keep the edits. */
     fun load(url: String) = viewModelScope.launch {
+        if (loadedOnce) return@launch
+        loadedOnce = true
         profiles.awaitReady()
         val active = profiles.activeNow() ?: run {
             _state.value = _state.value.copy(loading = false, error = "No server selected.")

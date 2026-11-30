@@ -11,15 +11,10 @@ import androidx.compose.ui.platform.LocalContext
 /**
  * Counts how many screens currently need `FLAG_SECURE`.
  *
- * The flag is one window-wide toggle, but several screens can hold it: the lock screen composes
- * over whatever was open, and that may itself be the server editor or the two-factor QR. Setting
- * and clearing it directly makes the *first* screen to leave clear it for everyone still showing a
- * credential.
- *
- * Measured on device, today's navigation happens to avoid that: unlocking returns to Home, so the
- * screen underneath is gone by the time the lock screen disposes. That is a property of where
- * navigation currently lands, not of this code - counting makes the flag correct without depending
- * on it, so a later change to restore the previous screen on unlock cannot silently expose a token.
+ * The flag is one window-wide toggle, but several screens can hold it: the app lock below Android
+ * 13 holds it for the whole app, and the lock screen, server editor and two-factor QR hold it on
+ * top. Setting and clearing it directly makes the *first* one to leave clear it for everyone still
+ * showing a credential.
  *
  * Composition is single-threaded on the main thread, so a plain Int needs no synchronisation.
  */

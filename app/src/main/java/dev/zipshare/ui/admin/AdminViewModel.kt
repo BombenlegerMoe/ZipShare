@@ -96,7 +96,14 @@ class AdminViewModel @Inject constructor(
         viewModelScope.launch {
             profiles.active
                 .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collect { _state.value = _state.value.copy(active = it) }
+                .collect {
+                    // Keeping the old server's settings would let Save send them to the new one.
+                    _state.value = AdminState(
+                        profiles = _state.value.profiles,
+                        active = it,
+                        allTime = _state.value.allTime,
+                    )
+                }
         }
     }
 
