@@ -78,7 +78,7 @@ object Routes {
     const val TEXT_VIEWER = "viewer/text"
 }
 
-/** Every argument is encoded because they are full URLs and free-form names. */
+/** Every argument is encoded (full URLs, free-form names); the navigation decodes them itself. */
 fun textViewerRoute(name: String, rawUrl: String, mime: String): String =
     "${Routes.TEXT_VIEWER}?name=${Uri.encode(name)}" +
         "&raw=${Uri.encode(rawUrl)}" +
@@ -237,7 +237,7 @@ fun AppNav(startAction: String? = null) {
                 FoldersScreen(
                     onMenu = openMenu,
                     onOpenFolder = { id, name ->
-                        nav.navigate("${Routes.FOLDER_FILES}?id=$id&name=$name")
+                        nav.navigate("${Routes.FOLDER_FILES}?id=${Uri.encode(id)}&name=${Uri.encode(name)}")
                     },
                 )
             }
@@ -270,9 +270,9 @@ fun AppNav(startAction: String? = null) {
             composable("${Routes.TEXT_VIEWER}?name={name}&raw={raw}&mime={mime}") { entry ->
                 val args = entry.arguments
                 TextViewerScreen(
-                    name = Uri.decode(args?.getString("name").orEmpty()),
-                    rawUrl = Uri.decode(args?.getString("raw").orEmpty()),
-                    mime = Uri.decode(args?.getString("mime").orEmpty()).ifBlank { "text/plain" },
+                    name = args?.getString("name").orEmpty(),
+                    rawUrl = args?.getString("raw").orEmpty(),
+                    mime = args?.getString("mime").orEmpty().ifBlank { "text/plain" },
                     onBack = { nav.popBackStack() },
                 )
             }
@@ -291,10 +291,10 @@ fun AppNav(startAction: String? = null) {
             composable("${Routes.VIEWER}?name={name}&preview={preview}&share={share}&play={play}") { entry ->
                 val args = entry.arguments
                 ImageViewerScreen(
-                    name = Uri.decode(args?.getString("name").orEmpty()),
-                    previewUrl = Uri.decode(args?.getString("preview").orEmpty()),
-                    shareUrl = Uri.decode(args?.getString("share").orEmpty()),
-                    playbackUrl = Uri.decode(args?.getString("play").orEmpty()).takeIf { it.isNotBlank() },
+                    name = args?.getString("name").orEmpty(),
+                    previewUrl = args?.getString("preview").orEmpty(),
+                    shareUrl = args?.getString("share").orEmpty(),
+                    playbackUrl = args?.getString("play").orEmpty().takeIf { it.isNotBlank() },
                     onBack = { nav.popBackStack() },
                 )
             }

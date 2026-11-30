@@ -10,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
@@ -48,10 +50,18 @@ fun <S> MutableStateFlow<S>.callActive(
             return@launch
         }
         value = value.busy(true, null)
-        runCatching { block(clients.api(active), active) }
+        // An answer from a server the user has left must not land among the new one's data.
+        val call = coroutineContext.job
+        val watch = launch {
+            profiles.active.first { it?.id != active.id }
+            call.cancel()
+        }
+        val result = runCatching { block(clients.api(active), active) }
+        watch.cancel()
+        result
             .onSuccess { value = value.busy(false, null) }
             .onFailure { e ->
-                // Superseded by a newer call (see the callers that cancel): not an error to show.
+                // Superseded by a newer call or a server switch: not an error to show.
                 if (e is CancellationException) throw e
                 // Browsing a folder that vanished is not a reason to touch upload defaults; the
                 // message is surfaced and that is enough. Only a dead token needs acting on.

@@ -89,7 +89,12 @@ class ServersViewModel @Inject constructor(
         _notice.value = null
     }
 
+    private var loadedOnce = false
+
+    /** Once per editor: the screen calls this again after an unlock, which must keep the input. */
     fun load(profileId: String?) {
+        if (loadedOnce) return
+        loadedOnce = true
         viewModelScope.launch {
             repo.awaitReady()
             val existing = profileId?.let(repo::byId)

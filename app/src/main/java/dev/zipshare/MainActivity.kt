@@ -8,13 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,6 +20,7 @@ import dev.zipshare.data.prefs.AppSettings
 import dev.zipshare.data.prefs.SettingsStore
 import dev.zipshare.security.AppLock
 import dev.zipshare.ui.AppNav
+import dev.zipshare.ui.SecureScreen
 import dev.zipshare.ui.lock.LockScreen
 import dev.zipshare.ui.theme.ZipShareTheme
 import javax.inject.Inject
@@ -45,7 +43,9 @@ class MainActivity : FragmentActivity() {
             ?.takeIf { it == ACTION_UPLOAD_FILE || it == ACTION_UPLOAD_TEXT }
 
         setContent {
-            val settings by settingsStore.settings.collectAsStateWithLifecycle(AppSettings())
+            // Null until read: with the defaults in its place the app was shown unlocked for a moment.
+            val loaded by settingsStore.settings.collectAsStateWithLifecycle<AppSettings?>(null)
+            val settings = loaded ?: AppSettings()
             val locked by appLock.locked.collectAsStateWithLifecycle()
 
             // Declared in the manifest but, on Android 13+, worthless until granted: every upload
@@ -67,17 +67,28 @@ class MainActivity : FragmentActivity() {
 
             ZipShareTheme(themeMode = settings.themeMode, dynamicColor = settings.dynamicColor) {
                 val showLock = locked && settings.appLockEnabled
-                val focusManager = LocalFocusManager.current
-                LaunchedEffect(showLock) { if (showLock) focusManager.clearFocus(force = true) }
-                // The lock covers the app instead of replacing it: swapping AppNav out dropped the
-                // back stack and any pending picker result whenever the lock came back.
-                Box(Modifier.fillMaxSize()) {
-                    Box(if (showLock) Modifier.clearAndSetSemantics {} else Modifier) {
-                        AppNav(startAction = startAction)
-                    }
-                    if (showLock) LockScreen(activity = this@MainActivity, onUnlocked = appLock::unlock)
+                HideFromRecents(settings.appLockEnabled)
+                // The lock replaces the app. Covering it is not enough: dialogs and sheets are
+                // windows of their own and stay on top, usable, over anything drawn here. The
+                // holder keeps the back stack and picker registrations for after the unlock.
+                val app = rememberSaveableStateHolder()
+                when {
+                    loaded == null -> Unit
+                    showLock -> LockScreen(activity = this@MainActivity, onUnlocked = appLock::unlock)
+                    else -> app.SaveableStateProvider("app") { AppNav(startAction = startAction) }
                 }
             }
+        }
+    }
+
+    /** Keeps the app's content out of the recents preview while the app lock is on. */
+    @Composable
+    private fun HideFromRecents(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            LaunchedEffect(hide) { setRecentsScreenshotEnabled(!hide) }
+        } else if (hide) {
+            // Older versions only have FLAG_SECURE, which blocks screenshots as well.
+            SecureScreen()
         }
     }
 
