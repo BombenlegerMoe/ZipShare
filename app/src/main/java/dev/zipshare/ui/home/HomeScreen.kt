@@ -63,6 +63,7 @@ import dev.zipshare.data.net.isPlayable
 import dev.zipshare.data.net.isTextLike
 import dev.zipshare.data.net.previewUrl
 import dev.zipshare.data.net.rawUrl
+import dev.zipshare.ui.ConfirmDeleteDialog
 import dev.zipshare.data.model.formatLink
 import dev.zipshare.data.net.shareUrl
 import dev.zipshare.data.net.viewerUrl
@@ -116,6 +117,7 @@ fun HomeScreen(
     val recentsScroll = rememberLazyListState()
 
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<HistoryEntry?>(null) }
     var detailFor by remember { mutableStateOf<ZFile?>(null) }
 
     // The dashboard reloads every time it becomes visible - returning from an upload, a file
@@ -459,16 +461,33 @@ fun HomeScreen(
                     items(entries, key = { it.remoteId }) { entry ->
                         HistoryRow(
                             entry = entry,
+                            // Only the active server's: the image loader has no token for others.
+                            thumbnail = rawUrl(entry.remoteId, base).takeIf {
+                                entry.mime.startsWith("image/") && entry.profileId == state.active?.id
+                            },
                             onCopy = {
                                 copyText(formatLink(entry.name, absolute(entry.remoteUrl, base), linkFormat))
                             },
-                            onDelete = { vm.delete(entry) },
+                            onDelete = { deleting = entry },
                         )
                     }
                 }
             }
         }
         }
+    }
+
+    deleting?.let { entry ->
+        ConfirmDeleteDialog(
+            title = "Delete \"${entry.name}\"?",
+            text = if (state.profiles.any { it.id == entry.profileId }) {
+                "The file is removed from the server permanently."
+            } else {
+                "Its server is no longer set up here, so only this entry is removed."
+            },
+            onConfirm = { vm.delete(entry) },
+            onDismiss = { deleting = null },
+        )
     }
 
     if (confirmClearHistory) {
@@ -511,14 +530,21 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HistoryRow(entry: HistoryEntry, onCopy: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryRow(
+    entry: HistoryEntry,
+    thumbnail: String?,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (entry.mime.startsWith("image/")) {
+        if (thumbnail != null) {
             AsyncImage(
-                model = entry.remoteUrl,
+                // Never the public link: the server counts that as a view, which used up the
+                // limit of a file with "Max views" before anyone else had opened it.
+                model = thumbnail,
                 contentDescription = null,
                 modifier = Modifier.size(44.dp),
             )

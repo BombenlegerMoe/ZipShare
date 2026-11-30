@@ -165,7 +165,7 @@ fun UploadOptionsForm(
             OutlinedTextField(
                 value = options.maxViews?.toString().orEmpty(),
                 onValueChange = { v ->
-                    onChange(options.copy(maxViews = v.toIntOrNull()?.coerceAtLeast(0)))
+                    onChange(options.copy(maxViews = v.toIntOrNull()?.takeIf { it > 0 }))
                 },
                 label = { Text("Max views") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

@@ -88,7 +88,10 @@ fun ServerSettingsScreen(
         listState.animateScrollToItem(state.settings.map { it.group }.distinct().indexOf(group))
     }
 
-    LaunchedEffect(state.active?.id) { if (state.active != null) vm.loadServerSettings() }
+    // Only when there is nothing yet: this runs again after an unlock and must keep unsaved edits.
+    LaunchedEffect(state.active?.id) {
+        if (state.active != null && state.settings.isEmpty()) vm.loadServerSettings()
+    }
     LaunchedEffect(state.error) { state.error?.let { snackbar.showSnackbar(it); vm.clearError() } }
     LaunchedEffect(state.notice) { state.notice?.let { snackbar.showSnackbar(it); vm.clearNotice() } }
 

@@ -1,8 +1,10 @@
 package dev.zipshare.data.prefs
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -16,7 +18,32 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.settingsDataStore by preferencesDataStore(name = "zipshare_settings")
+private val K_JSON = stringPreferencesKey("settings_json")
+
+private val Context.settingsDataStore by preferencesDataStore(
+    name = "zipshare_settings",
+    // Present but unreadable, which [decodeSettings] answers with the lock on.
+    corruptionHandler = ReplaceFileCorruptionHandler { preferencesOf(K_JSON to "") },
+)
+
+/** coerceInputValues: a value only a newer version knows falls back to its default. */
+internal val settingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
+
+/** Settings that cannot be read must not switch the app lock off. */
+internal fun decodeSettings(text: String): AppSettings =
+    runCatching { settingsJson.decodeFromString(AppSettings.serializer(), text) }
+        .getOrElse { AppSettings(appLockEnabled = true) }
+        .sanitised()
+
+/**
+ * [file] as it is applied over [current]. Exports never carry the default password, so one in the
+ * file was planted; and a file must not switch off a lock that protects this device.
+ */
+internal fun mergeImported(current: AppSettings, file: AppSettings): AppSettings = file.copy(
+    defaultOptions = file.defaultOptions.copy(password = current.defaultOptions.password),
+    appLockEnabled = current.appLockEnabled || file.appLockEnabled,
+    lockTimeoutSeconds = if (current.appLockEnabled) current.lockTimeoutSeconds else file.lockTimeoutSeconds,
+)
 
 private val THEMES = setOf("system", "light", "dark")
 private val COMPRESSION_FORMATS = setOf("webp", "jpeg")
@@ -94,8 +121,6 @@ data class AppSettings(
 @Singleton
 class SettingsStore @Inject constructor(@ApplicationContext private val context: Context) {
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-
     val settings: Flow<AppSettings> = context.settingsDataStore.data.map { it.read() }
 
     suspend fun current(): AppSettings = settings.first()
@@ -106,7 +131,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
      */
     suspend fun update(block: (AppSettings) -> AppSettings) {
         context.settingsDataStore.edit { prefs ->
-            prefs[K_JSON] = json.encodeToString(
+            prefs[K_JSON] = settingsJson.encodeToString(
                 AppSettings.serializer(),
                 block(prefs.read()).sanitised(),
             )
@@ -123,10 +148,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
     }
 
     private fun Preferences.read(): AppSettings =
-        this[K_JSON]
-            ?.let { runCatching { json.decodeFromString(AppSettings.serializer(), it) }.getOrNull() }
-            ?.sanitised()
-            ?: legacy()
+        this[K_JSON]?.let(::decodeSettings) ?: legacy()
 
     /**
      * Reads the 1.0 layout, which stored one preference key per setting. Installs upgrading from
@@ -147,7 +169,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             partialThresholdMiB = int("partial_threshold_mib", 95),
             chunkSizeMiB = int("chunk_size_mib", 16),
             defaultOptions = (old["default_upload_options"] as? String)
-                ?.let { runCatching { json.decodeFromString(UploadOptions.serializer(), it) }.getOrNull() }
+                ?.let { runCatching { settingsJson.decodeFromString(UploadOptions.serializer(), it) }.getOrNull() }
                 ?: UploadOptions.DEFAULT,
             skipUploadSheet = flag("skip_upload_sheet", false),
             linkFormat = (old["link_format"] as? String)
@@ -162,9 +184,4 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             showTypes = flag("home_show_types", true),
             showLocalHistory = flag("home_show_local", true),
         ).sanitised()
-    }
-
-    private companion object {
-        val K_JSON = stringPreferencesKey("settings_json")
-    }
-}
+    }}

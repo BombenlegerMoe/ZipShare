@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -48,6 +49,9 @@ private val GROUP_NAMES = mapOf(
     "ssl" to "SSL",
     "urls" to "URLs",
 )
+
+/** Null on the server until set, so the value itself does not tell that it is a number. */
+private val NULLABLE_NUMBERS = setOf("ratelimitWindow")
 
 fun groupTitle(group: String): String =
     GROUP_NAMES[group] ?: group.replaceFirstChar { it.uppercase() }
@@ -231,11 +235,12 @@ class AdminViewModel @Inject constructor(
         entries.mapNotNull { (key, element) ->
             val primitive = runCatching { element.jsonPrimitive }.getOrNull() ?: return@mapNotNull null
             val kind = when {
+                key in NULLABLE_NUMBERS -> SettingKind.NUMBER
                 primitive.booleanOrNull != null -> SettingKind.BOOLEAN
                 !primitive.isString && primitive.doubleOrNull != null -> SettingKind.NUMBER
                 else -> SettingKind.TEXT
             }
-            val text = primitive.content
+            val text = if (primitive is JsonNull) "" else primitive.content
             val group = key.takeWhile { it.isLowerCase() }.ifEmpty { "other" }
             SettingEntry(
                 key = key,

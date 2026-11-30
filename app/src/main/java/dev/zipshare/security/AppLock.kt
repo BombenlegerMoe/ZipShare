@@ -52,11 +52,16 @@ class AppLock @Inject constructor(private val settings: SettingsStore) : Default
         _locked.value = false
     }
 
-    override fun onStop(owner: LifecycleOwner) {
+    override fun onStop(owner: LifecycleOwner) = left()
+
+    override fun onStart(owner: LifecycleOwner) = returned()
+
+    /** Also called for picture-in-picture, where the activity is left but never stopped. */
+    fun left() {
         backgroundedAt = SystemClock.elapsedRealtime()
     }
 
-    override fun onStart(owner: LifecycleOwner) {
+    fun returned() {
         if (shouldLock(enabled, backgroundedAt, SystemClock.elapsedRealtime(), timeoutSeconds)) {
             _locked.value = true
         }

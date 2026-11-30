@@ -17,8 +17,12 @@ class ZiplineException(
 
 object ApiErrors {
 
-    /** Retry only on transport failures and 5xx. Never on 4xx. */
-    fun retryable(statusCode: Int): Boolean = statusCode >= 500 || statusCode == 0
+    /** Zipline lets a normal user upload 10 files a minute by default. */
+    const val RATE_LIMITED = 429
+
+    /** Retry only on transport failures, 5xx and the rate limit. Never on any other 4xx. */
+    fun retryable(statusCode: Int): Boolean =
+        statusCode >= 500 || statusCode == 0 || statusCode == RATE_LIMITED
 
     fun actionFor(code: Int): ErrorAction = when (code) {
         2001 -> ErrorAction.REAUTH

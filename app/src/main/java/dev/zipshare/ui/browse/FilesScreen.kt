@@ -107,7 +107,8 @@ fun FilesScreen(
     val copyText = rememberCopyText()
     val base = state.active?.baseUrl.orEmpty()
 
-    var searchOpen by remember { mutableStateOf(false) }
+    // Open while a search is active: coming back from a file hid the field but kept the filter.
+    var searchOpen by remember { mutableStateOf(state.search.isNotEmpty()) }
     var sortMenu by remember { mutableStateOf(false) }
     var gridView by remember { mutableStateOf(true) }
     var detailFor by remember { mutableStateOf<ZFile?>(null) }

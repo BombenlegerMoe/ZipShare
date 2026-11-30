@@ -197,7 +197,8 @@ class UploadWorker @AssistedInject constructor(
                 ErrorAction.CLEAR_FOLDER -> settings.clearDefaultUploadFolder()
                 else -> Unit
             }
-            if (ApiErrors.retryable(e.statusCode) && runAttemptCount < MAX_RETRIES) {
+            val retries = if (e.statusCode == ApiErrors.RATE_LIMITED) MAX_RATE_LIMIT_RETRIES else MAX_RETRIES
+            if (ApiErrors.retryable(e.statusCode) && runAttemptCount < retries) {
                 AppLog.log("upload", "retrying ${meta.name}: ${e.display}")
                 Result.retry()
             } else {
@@ -360,6 +361,12 @@ class UploadWorker @AssistedInject constructor(
          * old name MAX_ATTEMPTS promised but did not describe.
          */
         const val MAX_RETRIES = 5
+
+        /**
+         * More, because only one window's worth of a big batch gets through per try.
+         * shortcut: about 100 files at the default limit, space the uploads out if that is too few.
+         */
+        const val MAX_RATE_LIMIT_RETRIES = 10
         private const val PROGRESS_INTERVAL_MS = 400L
 
         fun inputFor(

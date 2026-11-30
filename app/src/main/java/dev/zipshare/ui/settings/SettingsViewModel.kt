@@ -19,9 +19,11 @@ import dev.zipshare.data.net.ZFolder
 import dev.zipshare.data.net.ZiplineApi
 import dev.zipshare.data.net.ZiplineClients
 import dev.zipshare.data.net.ZiplineException
+import dev.zipshare.data.net.profileProblem
 import dev.zipshare.data.net.unwrap
 import dev.zipshare.data.prefs.AppSettings
 import dev.zipshare.data.prefs.SettingsStore
+import dev.zipshare.data.prefs.mergeImported
 import dev.zipshare.log.AppLog
 import dev.zipshare.ui.viewer.readCapped
 import kotlinx.coroutines.Dispatchers
@@ -210,7 +212,8 @@ class SettingsViewModel @Inject constructor(
         _totp.value = s.copy(busy = true, error = null)
         runCatching { block(clients.api(active), s) }.fold(
             onSuccess = {
-                AppLog.logAuth(done)
+                // Not the login log: that one can be exported without unlocking.
+                AppLog.log("account", done)
                 _message.value = done
                 _totp.value = TotpState()
                 loadTotp()
@@ -268,16 +271,12 @@ class SettingsViewModel @Inject constructor(
                 context.contentResolver.openInputStream(uri)?.use { readImport(it) }
                     ?: error("could not open the file")
             }
-            Json { ignoreUnknownKeys = true; isLenient = true }
+            Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
                 .decodeFromString(AppSettings.serializer(), text)
         }
         parsed.fold(
             onSuccess = {
-                // Exports never carry the default password, so one in the file was planted.
-                // Keep whatever this device already has.
-                store.update { cur ->
-                    it.copy(defaultOptions = it.defaultOptions.copy(password = cur.defaultOptions.password))
-                }
+                store.update { cur -> mergeImported(cur, it) }
                 AppLog.log("settings", "settings imported from file")
                 _message.value = "Settings imported."
             },
@@ -325,11 +324,14 @@ class SettingsViewModel @Inject constructor(
         result.fold(
             onSuccess = { imported ->
                 profiles.awaitReady()
-                val added = ProfileBackup.toAdd(profiles.profiles.value, imported)
+                val usable = imported.filter { it.host != null && profileProblem(it) == null }
+                val added = ProfileBackup.toAdd(profiles.profiles.value, usable)
                 // A fresh id: the backup's id may already belong to a different profile here.
                 added.forEach { profiles.upsert(it.copy(id = java.util.UUID.randomUUID().toString())) }
                 AppLog.log("profiles", "imported ${added.size} of ${imported.size} profile(s)")
                 _message.value = when {
+                    usable.size < imported.size ->
+                        "Added ${added.size} server(s). ${imported.size - usable.size} had an unusable token or pin."
                     added.isEmpty() -> "Those servers are already set up."
                     else -> "Added ${added.size} server(s)."
                 }
