@@ -226,7 +226,8 @@ class SecureStore @Inject constructor(@ApplicationContext private val context: C
         runCatching { keystore().deleteEntry(KEY_ALIAS) }
     }
 
-    private fun flagReset() {
+    /** Makes the next screen say that saved servers had to be cleared; see [consumeKeysetReset]. */
+    fun flagReset() {
         recovery.edit(commit = true) { putBoolean(KEY_WAS_RESET, true) }
     }
 

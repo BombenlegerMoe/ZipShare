@@ -2,9 +2,12 @@ package dev.zipshare.upload
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.Data
+import androidx.work.ListenableWorker
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dagger.assisted.Assisted
@@ -28,6 +31,7 @@ import dev.zipshare.data.prefs.AppSettings
 import dev.zipshare.data.prefs.SecureStore
 import dev.zipshare.data.prefs.SettingsStore
 import dev.zipshare.log.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -109,6 +113,7 @@ class UploadWorker @AssistedInject constructor(
         }
 
         var outcome: Result? = null
+        var stopped = false
         try {
             outcome = if (passwordWasLost(secretId, options.password)) {
                 // The stashed password was swept or lost while this upload waited. Sending the file
@@ -121,13 +126,16 @@ class UploadWorker @AssistedInject constructor(
                 uploadOnce(profile, profileId, uri, staged, meta, options, cfg, notificationId)
             }
             outcome
+        } catch (e: CancellationException) {
+            stopped = true
+            throw e
         } finally {
-            // Reached on cancellation too, where `outcome` is still null - and cancellation is
-            // exactly the path that used to leak. Only a retry keeps its staged copy and password;
-            // every other ending, including being stopped mid-flight, gives them up.
-            // Compared by value rather than `is Result.Retry`: that type is restricted to
-            // WorkManager's own library group, and Retry has no state, so equality is exact.
-            if (outcome != Result.retry()) {
+            // A retry keeps its staged copy and password, and so does a stop by the system (network
+            // lost, time limit): WorkManager runs that work again and needs both. A user's cancel
+            // is final. Below API 31 the two look the same, so the startup sweeps clean up instead.
+            val cancelledByUser = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
+            if (inputsAreDone(outcome, stopped, cancelledByUser)) {
                 withContext(NonCancellable) {
                     secretId?.let { secure.removeUploadSecret(it) }
                     if (staged && uri.scheme == "file") {
@@ -373,6 +381,18 @@ class UploadWorker @AssistedInject constructor(
         )
     }
 }
+
+/**
+ * Whether no later run can need the staged copy and password any more.
+ *
+ * Compared by value rather than `is Result.Retry`: that type is restricted to WorkManager's own
+ * library group, and Retry has no state, so equality is exact.
+ */
+internal fun inputsAreDone(
+    outcome: ListenableWorker.Result?,
+    stopped: Boolean,
+    cancelledByUser: Boolean,
+): Boolean = if (stopped) cancelledByUser else outcome != ListenableWorker.Result.retry()
 
 /** A password was requested for this upload ([secretId] set) but is no longer stored. */
 internal fun passwordWasLost(secretId: String?, password: String?): Boolean =

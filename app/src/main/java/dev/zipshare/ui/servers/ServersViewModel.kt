@@ -79,7 +79,7 @@ class ServersViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             if (secure.consumeKeysetReset()) {
                 _notice.value =
-                    "This device's secure keystore was reset, so saved servers had to be cleared. " +
+                    "Saved servers could not be read on this device and had to be cleared. " +
                         "Sign in again to restore them."
             }
         }

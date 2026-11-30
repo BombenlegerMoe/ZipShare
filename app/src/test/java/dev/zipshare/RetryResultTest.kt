@@ -1,7 +1,9 @@
 package dev.zipshare
 
 import androidx.work.ListenableWorker.Result
+import dev.zipshare.upload.inputsAreDone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,10 +31,18 @@ class RetryResultTest {
         assertNotEquals(Result.retry(), Result.failure())
     }
 
-    /** Cancellation reaches the same branch with a null outcome, which must count as "not a retry". */
     @Test
-    fun `null is not a retry`() {
-        val outcome: Result? = null
-        assertTrue("null must take the cleanup branch", outcome != Result.retry())
+    fun `a system stop keeps the inputs, because WorkManager runs the upload again`() {
+        assertFalse(inputsAreDone(outcome = null, stopped = true, cancelledByUser = false))
+        assertFalse(inputsAreDone(Result.retry(), stopped = false, cancelledByUser = false))
+    }
+
+    @Test
+    fun `every final ending gives the inputs up`() {
+        assertTrue(inputsAreDone(outcome = null, stopped = true, cancelledByUser = true))
+        assertTrue(inputsAreDone(Result.success(), stopped = false, cancelledByUser = false))
+        assertTrue(inputsAreDone(Result.failure(), stopped = false, cancelledByUser = false))
+        // An uncaught exception: the work fails for good.
+        assertTrue(inputsAreDone(outcome = null, stopped = false, cancelledByUser = false))
     }
 }
