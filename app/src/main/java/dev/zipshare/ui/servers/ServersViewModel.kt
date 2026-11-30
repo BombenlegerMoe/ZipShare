@@ -13,6 +13,7 @@ import dev.zipshare.data.net.LoginBody
 import dev.zipshare.data.net.PinFetcher
 import dev.zipshare.data.net.ZiplineClients
 import dev.zipshare.data.net.ZiplineException
+import dev.zipshare.data.net.profileProblem
 import dev.zipshare.data.net.unwrap
 import dev.zipshare.data.prefs.SecureStore
 import dev.zipshare.ui.userMessage
@@ -115,6 +116,10 @@ class ServersViewModel @Inject constructor(
         val p = _edit.value.profile
         val url = BaseUrl.parse(p.baseUrl, p.allowCleartext).getOrElse {
             _edit.value = _edit.value.copy(urlError = it.message)
+            return
+        }
+        profileProblem(p.copy(baseUrl = url.toString()))?.let {
+            _edit.value = _edit.value.copy(result = TestResult(false, it))
             return
         }
         repo.upsert(

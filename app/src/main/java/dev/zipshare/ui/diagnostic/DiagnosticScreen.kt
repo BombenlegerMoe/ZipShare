@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -150,8 +151,9 @@ fun DiagnosticScreen(
 
     // The password is asked for after the file is chosen, so a mistyped password does not mean
     // picking the file again.
-    var askPassword by remember { mutableStateOf<PasswordPurpose?>(null) }
-    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    // Saveable: the app lock disposes this screen, and it can come up on the way back from the picker.
+    var askPassword by rememberSaveable { mutableStateOf<PasswordPurpose?>(null) }
+    var pendingImport by rememberSaveable { mutableStateOf<Uri?>(null) }
     val pickProfiles = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -225,7 +227,7 @@ fun DiagnosticScreen(
                     "appearance, uploads, notifications and upload defaults - to a JSON file. " +
                     "Servers, tokens and certificate pins are deliberately left out, so the file " +
                     "is safe to keep anywhere. Import reads one back and replaces your current " +
-                    "settings with it.",
+                    "settings with it, except that an app lock that is on stays on.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

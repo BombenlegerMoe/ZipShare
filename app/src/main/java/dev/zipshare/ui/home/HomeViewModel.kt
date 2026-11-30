@@ -242,6 +242,10 @@ class HomeViewModel @Inject constructor(
     fun confirmUpload() {
         val s = _state.value
         val active = s.active ?: return
+        if (s.pending.isEmpty()) return
+        // First: copying a big file takes seconds, and with the sheet still open every further
+        // tap queued the same files again.
+        dismissSheet()
         viewModelScope.launch {
             runCatching { enqueuer.enqueue(s.pending, active.id, s.options) }
                 .onFailure {
@@ -249,7 +253,6 @@ class HomeViewModel @Inject constructor(
                         error = it.message ?: "Could not start the upload.",
                     )
                 }
-            dismissSheet()
         }
     }
 

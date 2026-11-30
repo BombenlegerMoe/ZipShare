@@ -61,7 +61,8 @@ object UploadHeaderBuilder {
             put("x-zipline-image-compression-type", resolvedType?.wire)
         }
         put("x-zipline-password", o.password)
-        o.maxViews?.let { if (it >= 0) put("x-zipline-max-views", it.toString()) }
+        // Not 0: that means "no limit" only since 4.8, before it the cleanup deleted the file.
+        o.maxViews?.let { if (it > 0) put("x-zipline-max-views", it.toString()) }
         if (o.originalName) put("x-zipline-original-name", "true")
         put("x-zipline-folder", o.folderId)
         // x-zipline-filename overrides x-zipline-format; both may legitimately be present.

@@ -95,9 +95,9 @@ class ApiErrorsTest {
     }
 
     @Test
-    fun `4xx is never retried, 5xx and transport failures are`() {
-        listOf(400, 401, 403, 404, 413, 429).forEach { assertFalse("$it", ApiErrors.retryable(it)) }
-        listOf(500, 502, 503, 504).forEach { assertTrue("$it", ApiErrors.retryable(it)) }
+    fun `4xx is never retried, 5xx, transport failures and the rate limit are`() {
+        listOf(400, 401, 403, 404, 413).forEach { assertFalse("$it", ApiErrors.retryable(it)) }
+        listOf(429, 500, 502, 503, 504).forEach { assertTrue("$it", ApiErrors.retryable(it)) }
         assertTrue("transport failure", ApiErrors.retryable(0))
     }
 

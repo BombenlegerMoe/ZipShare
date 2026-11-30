@@ -108,7 +108,7 @@ class UploadHeaderBuilderTest {
     @Test
     fun `negative max views is dropped rather than sent`() {
         assertNull(UploadHeaderBuilder.build(UploadOptions(maxViews = -1))["x-zipline-max-views"])
-        assertEquals("0", UploadHeaderBuilder.build(UploadOptions(maxViews = 0))["x-zipline-max-views"])
+        assertNull(UploadHeaderBuilder.build(UploadOptions(maxViews = 0))["x-zipline-max-views"])
     }
 
     @Test(expected = IllegalArgumentException::class)

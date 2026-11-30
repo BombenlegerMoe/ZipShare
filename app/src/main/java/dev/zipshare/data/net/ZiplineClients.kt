@@ -11,7 +11,9 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Interceptor
 import okhttp3.logging.HttpLoggingInterceptor
+import java.io.IOException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.ConcurrentHashMap
@@ -116,7 +118,11 @@ class ZiplineClients @Inject constructor() {
             override fun loadForRequest(url: HttpUrl): List<Cookie> =
                 synchronized(store) { store.filter { it.matches(url) } }
         }
-        val client = base(profile.allowCleartext).cookieJar(jar).apply { applyPinning(this, profile) }.build()
+        val client = base(profile.allowCleartext).cookieJar(jar).apply {
+            // The token is not used here, and may be the very thing this sign-in is replacing.
+            val problem = profileProblem(profile.copy(token = ""))
+            if (problem != null) refuse(problem) else applyPinning(this, profile)
+        }.build()
         return Retrofit.Builder()
             .baseUrl(profile.retrofitBase)
             .client(client)
@@ -125,29 +131,17 @@ class ZiplineClients @Inject constructor() {
             .create(ZiplineApi::class.java)
     }
 
-    /**
-     * Several pins may be given (comma / whitespace separated). Pinning a backup alongside the
-     * active one is what stops a certificate change from locking the app out of the server.
-     */
     private fun applyPinning(b: OkHttpClient.Builder, profile: Profile) {
-        val pins = profile.pinnedSpkiSha256
-            ?.split(',', ' ', '\n', '\t')
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
-        val host = profile.host
-        if (pins.isNotEmpty() && !host.isNullOrEmpty()) {
-            val builder = CertificatePinner.Builder()
-            pins.forEach { pin ->
-                builder.add(host, if (pin.startsWith("sha256/")) pin else "sha256/$pin")
-            }
-            b.certificatePinner(builder.build())
-        }
+        pinnerOf(profile)?.let(b::certificatePinner)
     }
+
+    /** Fails every request with [problem]. An IOException, because any other kind crashes the app. */
+    private fun OkHttpClient.Builder.refuse(problem: String) =
+        addInterceptor(Interceptor { throw IOException(problem) })
 
     private fun buildClient(profile: Profile): OkHttpClient {
         val b = base(profile.allowCleartext)
-
+        profileProblem(profile)?.let { return b.refuse(it).build() }
         b.addInterceptor { chain ->
             // Raw token, no "Bearer " prefix, on every request. Never placed in a URL.
             chain.proceed(chain.request().newBuilder().header("authorization", profile.token).build())
@@ -168,4 +162,34 @@ class ZiplineClients @Inject constructor() {
         }
         return b.build()
     }
+}
+
+/**
+ * Several pins may be given (comma / whitespace separated). Pinning a backup alongside the active
+ * one is what stops a certificate change from locking the app out of the server. Null when nothing
+ * is pinned; throws when a pin is malformed, see [profileProblem].
+ */
+private fun pinnerOf(profile: Profile): CertificatePinner? {
+    val pins = profile.pinnedSpkiSha256
+        ?.split(',', ' ', '\n', '\t')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
+    val host = profile.host
+    if (pins.isEmpty() || host.isNullOrEmpty()) return null
+    val builder = CertificatePinner.Builder()
+    pins.forEach { pin -> builder.add(host, if (pin.startsWith("sha256/")) pin else "sha256/$pin") }
+    return builder.build()
+}
+
+/**
+ * Why [profile] can never connect, or null. OkHttp throws on both from places no caller can catch,
+ * which crashed the app - on every start, once such a server was saved.
+ */
+internal fun profileProblem(profile: Profile): String? = when {
+    profile.token.any { it !in '!'..'~' } ->
+        "The token contains a space or a special character. Copy it again from Zipline."
+    runCatching { pinnerOf(profile) }.isFailure ->
+        "A certificate pin is not valid. It must look like sha256/AAAA...= (base64, not AA:BB:...)."
+    else -> null
 }

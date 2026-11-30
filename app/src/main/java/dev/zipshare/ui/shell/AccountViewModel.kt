@@ -180,7 +180,8 @@ class AccountViewModel @Inject constructor(
         runCatching { clients.api(active).deleteSession(body).unwrap() }.fold(
             // The response already carries the remaining sessions, so no second round trip.
             onSuccess = {
-                AppLog.logAuth(done)
+                // Not the login log: that one can be exported without unlocking.
+                AppLog.log("account", done)
                 _state.value = _state.value.copy(busy = false, message = done, sessions = it)
             },
             onFailure = { e ->

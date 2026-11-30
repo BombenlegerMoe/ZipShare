@@ -40,8 +40,25 @@ fun UploadedFile.shareUrl(baseUrl: String): String = resolveShareUrl(url, name, 
  * The file itself, never the thumbnail. Playback needs the real media; [previewUrl] deliberately
  * prefers the generated thumbnail, which for a video is a still image.
  */
-fun ZFile.rawUrl(baseUrl: String): String =
-    "${baseUrl.trimEnd('/')}/api/user/files/$id/raw"
+fun ZFile.rawUrl(baseUrl: String): String = rawUrl(id, baseUrl)
+
+/** Authenticated, so loading it never counts as a view - unlike the public link. */
+fun rawUrl(fileId: String, baseUrl: String): String =
+    "${baseUrl.trimEnd('/')}/api/user/files/$fileId/raw"
+
+/**
+ * Stands for "no limit" when a limit is removed. Zipline refuses null here, and before 4.8 its
+ * cleanup deleted any file whose limit was 0.
+ */
+const val NO_VIEW_LIMIT = Int.MAX_VALUE
+
+fun ZFile.viewLimit(): Int? = maxViews?.takeIf { it in 1 until NO_VIEW_LIMIT }
+
+/** The value to send for what was typed, or null when it did not change. */
+fun ZFile.viewLimitPatch(typed: String): Int? {
+    val limit = typed.toIntOrNull()?.takeIf { it > 0 }
+    return if (limit == viewLimit()) null else limit ?: NO_VIEW_LIMIT
+}
 
 fun ZFile.isPlayable(): Boolean = type.startsWith("video/") || type.startsWith("audio/")
 

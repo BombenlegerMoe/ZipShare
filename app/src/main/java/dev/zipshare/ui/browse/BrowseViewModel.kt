@@ -173,8 +173,12 @@ class BrowseViewModel @Inject constructor(
     /** The running page load; a newer one cancels it so a slow old answer cannot win. */
     private var filesJob: Job? = null
 
+    /** What the shown list was searched for, so re-opening the screen does not search again. */
+    private var appliedSearch = ""
+
     fun loadFiles(page: Int = _state.value.page, folder: String? = _state.value.folderFilter) {
         filesJob?.cancel()
+        appliedSearch = _state.value.search
         filesJob = launchWithProfile { api, _ ->
             val s = _state.value
             val query = s.search.trim().takeIf { it.isNotEmpty() }
@@ -189,6 +193,12 @@ class BrowseViewModel @Inject constructor(
                 searchQuery = query,
                 favorite = if (s.favouritesOnly) true else null,
             ).unwrap()
+            val last = (result.pages ?: 1).coerceAtLeast(1)
+            if (page > last) {
+                // The last page was deleted; an empty one would hide the way back.
+                loadFiles(last, folder)
+                return@launchWithProfile
+            }
             _state.value = _state.value.copy(
                 files = result.page,
                 page = page,
@@ -265,6 +275,7 @@ class BrowseViewModel @Inject constructor(
     }
 
     fun applySearch() {
+        if (_state.value.search == appliedSearch) return
         _state.value = _state.value.copy(page = 1)
         loadFiles(page = 1)
     }
@@ -458,6 +469,7 @@ class BrowseViewModel @Inject constructor(
     fun deleteFile(file: ZFile) = launchWithProfile { api, _ ->
         api.deleteFile(file.id).unwrap()
         _state.value = _state.value.copy(files = _state.value.files.filterNot { it.id == file.id })
+        if (_state.value.filesLoaded && _state.value.files.isEmpty()) loadFiles()
     }
 
     fun deleteUrl(url: ZUrl) = launchWithProfile { api, _ ->

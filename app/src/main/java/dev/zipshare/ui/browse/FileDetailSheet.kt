@@ -61,6 +61,8 @@ import dev.zipshare.data.net.hasPassword
 import dev.zipshare.data.net.hasVisualPreview
 import dev.zipshare.data.net.previewUrl
 import dev.zipshare.data.net.shareUrl
+import dev.zipshare.data.net.viewLimit
+import dev.zipshare.data.net.viewLimitPatch
 import dev.zipshare.ui.home.humanSize
 import dev.zipshare.ui.home.iconFor
 import java.text.DateFormat
@@ -103,7 +105,7 @@ fun FileDetailSheet(
     var password by remember(file.id) { mutableStateOf("") }
 
     var name by remember(file.id) { mutableStateOf(file.name) }
-    var maxViews by remember(file.id) { mutableStateOf(file.maxViews?.toString().orEmpty()) }
+    var maxViews by remember(file.id) { mutableStateOf(file.viewLimit()?.toString().orEmpty()) }
 
     if (confirmDelete) {
         AlertDialog(
@@ -237,7 +239,7 @@ fun FileDetailSheet(
             InfoRow("Size", humanSize(file.size))
             InfoRow("Views", buildString {
                 append(file.views)
-                file.maxViews?.let { append(" of $it max") }
+                file.viewLimit()?.let { append(" of $it max") }
             })
             file.originalName?.let { InfoRow("Original name", it) }
             InfoRow("Uploaded", formatStamp(file.createdAt))
@@ -361,18 +363,16 @@ fun FileDetailSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            onPatch(
-                                name.trim().takeIf { it.isNotBlank() && it != file.name },
-                                maxViews.toIntOrNull(),
-                                null,
-                            )
+                            val newName = name.trim().takeIf { it.isNotBlank() && it != file.name }
+                            val newLimit = file.viewLimitPatch(maxViews)
+                            if (newName != null || newLimit != null) onPatch(newName, newLimit, null)
                             editing = false
                         },
                     ) { Text("Save") }
                     TextButton(
                         onClick = {
                             name = file.name
-                            maxViews = file.maxViews?.toString().orEmpty()
+                            maxViews = file.viewLimit()?.toString().orEmpty()
                             editing = false
                         },
                     ) { Text("Cancel") }

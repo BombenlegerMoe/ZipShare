@@ -79,6 +79,9 @@ fun VideoPlayer(url: String, client: OkHttpClient, modifier: Modifier = Modifier
     LaunchedEffect(activity, videoBounds, player.videoSize) {
         activity?.updatePipParams(player.videoSize.width, player.videoSize.height, videoBounds)
     }
+    // The params belong to the activity, not to this screen: left on, every later screen docked on
+    // Home as well, showing its content and keeping the app lock from ever noticing it was left.
+    DisposableEffect(activity) { onDispose { activity?.stopAutoPip() } }
 
     Box(modifier) {
         AndroidView(
@@ -148,6 +151,13 @@ private fun Activity.enterPip(width: Int, height: Int, source: Rect?) {
  */
 private fun Activity.updatePipParams(width: Int, height: Int, source: Rect?) {
     runCatching { setPictureInPictureParams(pipParams(width, height, source)) }
+}
+
+private fun Activity.stopAutoPip() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    runCatching {
+        setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
+    }
 }
 
 private fun Activity.pipParams(width: Int, height: Int, source: Rect?): PictureInPictureParams {
