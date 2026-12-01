@@ -89,7 +89,7 @@ fun ServerSettingsScreen(
     }
 
     // Only when there is nothing yet: this runs again after an unlock and must keep unsaved edits.
-    LaunchedEffect(state.active?.id) {
+    LaunchedEffect(state.active?.serverKey) {
         if (state.active != null && state.settings.isEmpty()) vm.loadServerSettings()
     }
     LaunchedEffect(state.error) { state.error?.let { snackbar.showSnackbar(it); vm.clearError() } }

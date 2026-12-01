@@ -51,7 +51,7 @@ fun ServerActionsScreen(onMenu: () -> Unit, vm: AdminViewModel = hiltViewModel()
     var forceUpdate by remember { mutableStateOf(false) }
     var rerunThumbs by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.active?.id) { if (state.active != null) vm.loadZeroFiles() }
+    LaunchedEffect(state.active?.serverKey) { if (state.active != null) vm.loadZeroFiles() }
     LaunchedEffect(state.error) { state.error?.let { snackbar.showSnackbar(it); vm.clearError() } }
     LaunchedEffect(state.notice) { state.notice?.let { snackbar.showSnackbar(it); vm.clearNotice() } }
 

@@ -53,7 +53,7 @@ fun <S> MutableStateFlow<S>.callActive(
         // An answer from a server the user has left must not land among the new one's data.
         val call = coroutineContext.job
         val watch = launch {
-            profiles.active.first { it?.id != active.id }
+            profiles.active.first { it?.serverKey != active.serverKey }
             call.cancel()
         }
         val result = runCatching { block(clients.api(active), active) }
@@ -66,7 +66,7 @@ fun <S> MutableStateFlow<S>.callActive(
                 // Browsing a folder that vanished is not a reason to touch upload defaults; the
                 // message is surfaced and that is enough. Only a dead token needs acting on.
                 if (e is ZiplineException && e.action == ErrorAction.REAUTH) {
-                    profiles.markUnauthenticated(active.id)
+                    profiles.markUnauthenticated(active)
                 }
                 value = value.busy(false, e.userMessage())
             }

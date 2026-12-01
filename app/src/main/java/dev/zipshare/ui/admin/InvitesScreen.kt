@@ -67,7 +67,7 @@ fun InvitesScreen(onMenu: () -> Unit, vm: AdminViewModel = hiltViewModel()) {
 
     val base = state.active?.baseUrl.orEmpty().trimEnd('/')
 
-    LaunchedEffect(state.active?.id) { if (state.active != null) vm.loadInvites() }
+    LaunchedEffect(state.active?.serverKey) { if (state.active != null) vm.loadInvites() }
     LaunchedEffect(state.error) { state.error?.let { snackbar.showSnackbar(it); vm.clearError() } }
     LaunchedEffect(state.notice) { state.notice?.let { snackbar.showSnackbar(it); vm.clearNotice() } }
 
@@ -141,6 +141,8 @@ fun InvitesScreen(onMenu: () -> Unit, vm: AdminViewModel = hiltViewModel()) {
     }
 
     if (creating) {
+        val uses = maxUses.toIntOrNull()
+        val usesOk = maxUses.isEmpty() || (uses != null && uses >= 1)
         AlertDialog(
             onDismissRequest = { creating = false },
             title = { Text("Create invite") },
@@ -158,7 +160,8 @@ fun InvitesScreen(onMenu: () -> Unit, vm: AdminViewModel = hiltViewModel()) {
                     }
                     OutlinedTextField(
                         value = maxUses,
-                        onValueChange = { maxUses = it.filter(Char::isDigit) },
+                        onValueChange = { maxUses = it.filter(Char::isDigit).take(6) },
+                        isError = !usesOk,
                         label = { Text("Max uses (blank = unlimited)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -168,11 +171,12 @@ fun InvitesScreen(onMenu: () -> Unit, vm: AdminViewModel = hiltViewModel()) {
             },
             confirmButton = {
                 TextButton(
+                    enabled = usesOk,
                     onClick = {
                         val expiresAt = expiryDays?.let {
                             Instant.now().plus(it, ChronoUnit.DAYS).toString()
                         }
-                        vm.createInvite(expiresAt, maxUses.toIntOrNull()?.takeIf { it >= 1 })
+                        vm.createInvite(expiresAt, uses)
                         creating = false
                         maxUses = ""
                         expiryDays = null

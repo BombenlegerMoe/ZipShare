@@ -166,7 +166,7 @@ val appSearchIndex: List<SearchEntry> = listOf(
     SearchEntry("Upload queue", "Upload", Routes.QUEUE, Icons.Filled.Schedule, listOf("queue", "pending", "progress", "cancel", "failed")),
     SearchEntry("Servers", "Connection", Routes.SERVERS, Icons.Filled.Dns, listOf("profiles", "instance", "add server", "token", "certificate", "pin", "switch")),
     SearchEntry("Diagnostic", "Troubleshooting", Routes.DIAGNOSTIC, Icons.Filled.BugReport, listOf("logs", "history", "export", "import", "backup", "server version", "debug")),
-    SearchEntry("Metrics", "Administrator", Routes.METRICS, Icons.AutoMirrored.Filled.ShowChart, listOf("stats", "charts", "usage"), adminOnly = true),
+    SearchEntry("Metrics", "Dashboard", Routes.METRICS, Icons.AutoMirrored.Filled.ShowChart, listOf("stats", "charts", "usage")),
     SearchEntry("Users", "Administrator", Routes.USERS, Icons.Filled.Group, listOf("accounts", "roles", "quota"), adminOnly = true),
     SearchEntry("Invites", "Administrator", Routes.INVITES, Icons.Filled.Tag, listOf("invite link", "registration", "signup"), adminOnly = true),
     SearchEntry("Server actions", "Administrator", Routes.ADMIN_ACTIONS, Icons.Filled.Bolt, listOf("clear temp", "zero files", "requery size", "thumbnails", "maintenance"), adminOnly = true),
@@ -203,7 +203,7 @@ val appSearchIndex: List<SearchEntry> = listOf(
         Routes.ACCOUNT,
         Icons.Filled.AccountCircle,
         listOf(
-            "embed", "opengraph", "preview", "discord embed", "view page",
+            "embed", "opengraph", "media-only link preview", "media only", "discord embed", "view page",
             "mimetype", "mime type", "content type",
             "show folder", "show tags", "text files", "raw text", "view routes",
         ),

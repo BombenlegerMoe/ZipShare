@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import dev.zipshare.data.db.HistoryEntry
 import dev.zipshare.data.net.ZFile
 import dev.zipshare.data.net.isPlayable
@@ -124,7 +127,7 @@ fun HomeScreen(
     // screen or another app - rather than only when the profile changes. repeatOnLifecycle fires
     // again on each RESUMED, which a plain LaunchedEffect(Unit) would not.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, state.active?.id) {
+    LaunchedEffect(lifecycle, state.active?.serverKey) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (state.active != null) vm.refresh()
         }
@@ -163,10 +166,24 @@ fun HomeScreen(
     val browse by browseVm.state.collectAsStateWithLifecycle()
 
     // Tags and folders are what the sheet needs beyond the file itself.
-    LaunchedEffect(state.active?.id) {
+    LaunchedEffect(state.active?.serverKey) {
         if (state.active != null) {
             browseVm.loadTags()
             browseVm.loadFolders()
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+
+    // Only once the change is through: reloading next to it could show the old state again.
+    fun after(change: Job) {
+        scope.launch {
+            change.join()
+            vm.refresh()
+            browseVm.state.value.error?.let {
+                browseVm.clearError()
+                snackbar.showSnackbar(it)
+            }
         }
     }
 
@@ -179,23 +196,20 @@ fun HomeScreen(
             baseUrl = base,
             allTags = browse.tags,
             folders = browse.folders,
+            busy = browse.loading || state.syncing,
             onDismiss = { detailFor = null },
             // Every mutation goes through BrowseViewModel, then Home reloads - the two view
             // models hold separate lists, so without the refresh the card would show stale data.
-            onToggleFavourite = { browseVm.toggleFavourite(detail); vm.refresh() },
-            onPatch = { name, maxViews, tags ->
-                browseVm.patchFile(detail.id, name, maxViews, tags)
-                vm.refresh()
-            },
-            onMove = { folder -> browseVm.moveToFolder(listOf(detail.id), folder); vm.refresh() },
-            onCreateTag = browseVm::createTag,
-            onEditTag = browseVm::editTag,
-            onDeleteTag = browseVm::deleteTag,
-            onSetPassword = { browseVm.setFilePassword(detail.id, it); vm.refresh() },
+            onToggleFavourite = { after(browseVm.toggleFavourite(detail)) },
+            onPatch = { name, maxViews, tags -> after(browseVm.patchFile(detail.id, name, maxViews, tags)) },
+            onMove = { folder -> after(browseVm.moveToFolder(listOf(detail.id), folder)) },
+            onCreateTag = { name, color -> after(browseVm.createTag(name, color)) },
+            onEditTag = { id, name, color -> after(browseVm.editTag(id, name, color)) },
+            onDeleteTag = { after(browseVm.deleteTag(it)) },
+            onSetPassword = { after(browseVm.setFilePassword(detail.id, it)) },
             onDelete = {
-                browseVm.deleteFile(detail)
+                after(browseVm.deleteFile(detail))
                 detailFor = null
-                vm.refresh()
             },
             onOpen = {
                 if (detail.isTextLike()) {
@@ -223,7 +237,7 @@ fun HomeScreen(
                 onSelectProfile = vm::selectProfile,
                 account = {
                     // Keyed, or "Copy token" would still hold the previous server's token.
-                    key(state.active?.id) {
+                    key(state.active?.serverKey) {
                         AccountMenu(
                             isAdmin = state.user?.role in setOf("ADMIN", "SUPERADMIN"),
                             onAccountSettings = onAccountSettings,

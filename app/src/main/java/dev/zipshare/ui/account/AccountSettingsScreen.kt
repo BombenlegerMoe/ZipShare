@@ -256,7 +256,7 @@ private fun UsernameSection(current: String?, busy: Boolean, onSave: (String) ->
 }
 
 @Composable
-private fun PasswordSection(busy: Boolean, onSave: (String, String) -> Unit) {
+private fun PasswordSection(busy: Boolean, onSave: (String, String, onDone: () -> Unit) -> Unit) {
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -298,8 +298,7 @@ private fun PasswordSection(busy: Boolean, onSave: (String, String) -> Unit) {
     Button(
         enabled = !busy && currentPw.isNotBlank() && newPw.isNotBlank() && newPw == confirm,
         onClick = {
-            onSave(currentPw, newPw)
-            currentPw = ""; newPw = ""; confirm = ""
+            onSave(currentPw, newPw) { currentPw = ""; newPw = ""; confirm = "" }
         },
     ) { Text("Change password") }
 }

@@ -89,10 +89,13 @@ class UploadWorker @AssistedInject constructor(
         }
 
         profiles.awaitReady()
-        val profile = profiles.byId(profileId)
-            ?: return@withContext fail("Server profile was deleted.", "unknown")
+        val profile = profiles.byId(profileId) ?: run {
+            discardInputs(secretId, staged, uri)
+            return@withContext fail("Server profile was deleted.", "unknown")
+        }
 
         val probed = runCatching { UploadInput.meta(applicationContext, uri) }.getOrElse {
+            discardInputs(secretId, staged, uri)
             return@withContext fail("Cannot read the selected file: ${it.message}", "unknown")
         }
         // Prefer what the enqueuer resolved from the original content uri; the staged copy can
@@ -136,13 +139,16 @@ class UploadWorker @AssistedInject constructor(
             val cancelledByUser = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
             if (inputsAreDone(outcome, stopped, cancelledByUser)) {
-                withContext(NonCancellable) {
-                    secretId?.let { secure.removeUploadSecret(it) }
-                    if (staged && uri.scheme == "file") {
-                        uri.path?.let { runCatching { File(it).delete() } }
-                    }
-                }
+                withContext(NonCancellable) { discardInputs(secretId, staged, uri) }
             }
+        }
+    }
+
+    /** The password and staged copy that only this upload needed. */
+    private fun discardInputs(secretId: String?, staged: Boolean, uri: Uri) {
+        secretId?.let { secure.removeUploadSecret(it) }
+        if (staged && uri.scheme == "file") {
+            uri.path?.let { runCatching { File(it).delete() } }
         }
     }
 
@@ -193,8 +199,8 @@ class UploadWorker @AssistedInject constructor(
             )
         } catch (e: ZiplineException) {
             when (e.action) {
-                ErrorAction.REAUTH -> profiles.markUnauthenticated(profile.id)
-                ErrorAction.CLEAR_FOLDER -> settings.clearDefaultUploadFolder()
+                ErrorAction.REAUTH -> profiles.markUnauthenticated(profile)
+                ErrorAction.CLEAR_FOLDER -> settings.clearDefaultUploadFolder(profile.id, options.folderId)
                 else -> Unit
             }
             val retries = if (e.statusCode == ApiErrors.RATE_LIMITED) MAX_RATE_LIMIT_RETRIES else MAX_RETRIES

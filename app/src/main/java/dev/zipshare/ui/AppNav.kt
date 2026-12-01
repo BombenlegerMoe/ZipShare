@@ -130,14 +130,14 @@ fun AppNav(startAction: String? = null) {
     val shellVm: BrowseViewModel = hiltViewModel()
     val shell by shellVm.state.collectAsStateWithLifecycle()
 
-    LaunchedEffect(shell.active?.id) { if (shell.active != null) shellVm.loadMe() }
+    LaunchedEffect(shell.active?.serverKey) { if (shell.active != null) shellVm.loadMe() }
 
     // Pull the live instance-settings keys for admins so search covers whatever this server has,
     // not only the hand-listed common ones. Keyed on the role too, since it arrives after loadMe.
     // Super admin only: Zipline 4.7+ refuses plain admins (E3015), so asking would always fail.
     val isAdmin = isAdministrator(shell.me?.role)
     val isSuperAdmin = isSuperAdministrator(shell.me?.role)
-    LaunchedEffect(shell.active?.id, isSuperAdmin) { shellVm.loadSettingSearchIndex(isSuperAdmin) }
+    LaunchedEffect(shell.active?.serverKey, isSuperAdmin) { shellVm.loadSettingSearchIndex(isSuperAdmin) }
     val dynamicSearch by shellVm.settingSearch.collectAsStateWithLifecycle()
     val refreshDynamicSearch: () -> Unit = remember(isSuperAdmin) { { shellVm.loadSettingSearchIndex(isSuperAdmin) } }
 

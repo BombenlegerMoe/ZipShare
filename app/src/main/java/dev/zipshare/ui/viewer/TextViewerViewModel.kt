@@ -122,10 +122,10 @@ class TextViewerViewModel @Inject constructor(
         val s = _state.value
         profiles.awaitReady()
         val active = profiles.activeNow() ?: return@launch
-        _state.value = s.copy(saving = true, error = null, savedUrl = null)
+        _state.value = _state.value.copy(saving = true, error = null, savedUrl = null)
 
         runCatching {
-            val options = settings.current().defaultOptions
+            val options = settings.current().defaultsFor(active.id)
             val body = s.text.toByteArray(Charsets.UTF_8).toRequestBody(mime.toMediaTypeOrNull())
             val part = MultipartBody.Part.createFormData("file", name, body)
             clients.api(active).upload(UploadHeaderBuilder.build(options), listOf(part)).unwrap()
@@ -150,7 +150,8 @@ class TextViewerViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 saving = false,
                 savedUrl = file?.url,
-                original = _state.value.text,
+                // What was uploaded, not what is in the field by now.
+                original = s.text,
                 error = if (file == null) "Server returned no file." else null,
             )
         }.onFailure { e ->

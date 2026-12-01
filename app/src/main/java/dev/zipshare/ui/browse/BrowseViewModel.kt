@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -110,27 +109,29 @@ class BrowseViewModel @Inject constructor(
             profiles.ready.collect { _state.value = _state.value.copy(profilesReady = it) }
         }
         viewModelScope.launch {
-            profiles.active
-                .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collect {
-                    // Nothing of the old server may stay: its ids and its role mean nothing here.
-                    _state.value = _state.value.copy(
-                        active = it,
-                        me = null,
-                        loading = false,
-                        files = emptyList(),
-                        page = 1,
-                        totalPages = 1,
-                        filesLoaded = false,
-                        selected = emptySet(),
-                        selecting = false,
-                        tags = emptyList(),
-                        folders = emptyList(),
-                        urls = emptyList(),
-                        users = emptyList(),
-                        usersLoaded = false,
-                    )
+            profiles.active.collect {
+                if (it?.serverKey == _state.value.active?.serverKey) {
+                    _state.value = _state.value.copy(active = it)
+                    return@collect
                 }
+                // Nothing of the old server may stay: its ids and its role mean nothing here.
+                _state.value = _state.value.copy(
+                    active = it,
+                    me = null,
+                    loading = false,
+                    files = emptyList(),
+                    page = 1,
+                    totalPages = 1,
+                    filesLoaded = false,
+                    selected = emptySet(),
+                    selecting = false,
+                    tags = emptyList(),
+                    folders = emptyList(),
+                    urls = emptyList(),
+                    users = emptyList(),
+                    usersLoaded = false,
+                )
+            }
         }
     }
 
@@ -223,8 +224,13 @@ class BrowseViewModel @Inject constructor(
             // Same folder, already loaded: keep whatever page the user is on.
             return
         }
-        _state.value = s.copy(folderFilter = id, folderFilterName = name, page = 1)
-        loadFiles(page = 1, folder = id)
+        reload { copy(folderFilter = id, folderFilterName = name) }
+    }
+
+    /** Another list: from page 1, and without a selection that it may not even show. */
+    private fun reload(change: BrowseState.() -> BrowseState = { this }) {
+        _state.value = _state.value.change().copy(page = 1, selected = emptySet(), selecting = false)
+        loadFiles(page = 1)
     }
 
     fun nextPage() {
@@ -254,15 +260,9 @@ class BrowseViewModel @Inject constructor(
 
     // ---------- sorting / searching ----------
 
-    fun setSort(sort: FileSort) {
-        _state.value = _state.value.copy(sort = sort, page = 1)
-        loadFiles(page = 1)
-    }
+    fun setSort(sort: FileSort) = reload { copy(sort = sort) }
 
-    fun toggleOrder() {
-        _state.value = _state.value.copy(ascending = !_state.value.ascending, page = 1)
-        loadFiles(page = 1)
-    }
+    fun toggleOrder() = reload { copy(ascending = !ascending) }
 
     /** Typing only updates the box; the screen debounces before calling [applySearch]. */
     fun setSearch(text: String) {
@@ -270,20 +270,15 @@ class BrowseViewModel @Inject constructor(
     }
 
     fun setSearchField(field: String) {
-        _state.value = _state.value.copy(searchField = field, page = 1)
-        if (_state.value.search.isNotBlank()) loadFiles(page = 1)
+        _state.value = _state.value.copy(searchField = field)
+        if (_state.value.search.isNotBlank()) reload()
     }
 
     fun applySearch() {
-        if (_state.value.search == appliedSearch) return
-        _state.value = _state.value.copy(page = 1)
-        loadFiles(page = 1)
+        if (_state.value.search != appliedSearch) reload()
     }
 
-    fun toggleFavouritesOnly() {
-        _state.value = _state.value.copy(favouritesOnly = !_state.value.favouritesOnly, page = 1)
-        loadFiles(page = 1)
-    }
+    fun toggleFavouritesOnly() = reload { copy(favouritesOnly = !favouritesOnly) }
 
     // ---------- selection ----------
 

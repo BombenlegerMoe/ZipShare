@@ -83,6 +83,8 @@ fun FileDetailSheet(
     baseUrl: String,
     allTags: List<ZTag>,
     folders: List<ZFolder>,
+    /** A change is on its way, so [file] may still carry the old tags. */
+    busy: Boolean,
     onDismiss: () -> Unit,
     onToggleFavourite: () -> Unit,
     onPatch: (name: String?, maxViews: Int?, tags: List<String>?) -> Unit,
@@ -264,6 +266,8 @@ fun FileDetailSheet(
                 allTags.forEach { tag ->
                     FilterChip(
                         selected = tag.id in assigned,
+                        // All tags are sent each time: a second tap on old ones would undo the first.
+                        enabled = !busy,
                         onClick = {
                             val next = if (tag.id in assigned) assigned - tag.id else assigned + tag.id
                             onPatch(null, null, next.toList())

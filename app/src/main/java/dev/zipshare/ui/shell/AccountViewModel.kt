@@ -14,6 +14,9 @@ import dev.zipshare.data.net.ZiplineClients
 import dev.zipshare.data.net.unwrap
 import dev.zipshare.log.AppLog
 import dev.zipshare.ui.userMessage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -52,13 +55,27 @@ class AccountViewModel @Inject constructor(
     private val _state = MutableStateFlow(AccountState())
     val state: StateFlow<AccountState> = _state
 
-    fun load() = viewModelScope.launch {
+    /** A newer load cancels it, or a slow old server could sign its user in over the new one. */
+    private var loadJob: Job? = null
+    private var loadedFor: String? = null
+
+    fun load() {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { loadNow() }
+    }
+
+    private suspend fun loadNow() {
         profiles.awaitReady()
-        val active = profiles.activeNow() ?: return@launch
+        val active = profiles.activeNow() ?: return
+        if (loadedFor != active.serverKey) {
+            loadedFor = active.serverKey
+            _state.value = _state.value.copy(user = null, sessions = null, sessionsError = null)
+        }
         _state.value = _state.value.copy(token = active.token, serverLabel = active.label)
 
         val api = clients.api(active)
-        val user = runCatching { api.user().unwrap().user }.getOrNull() ?: return@launch
+        val user = runCatching { api.user().unwrap().user }.getOrNull() ?: return
+        currentCoroutineContext().ensureActive()
         _state.value = _state.value.copy(user = user)
 
         // Some deployments omit the avatar from /api/user; it has its own endpoint, which
@@ -81,7 +98,8 @@ class AccountViewModel @Inject constructor(
         _state.value = _state.value.copy(busy = true, message = null)
         runCatching { clients.api(active).refreshToken().unwrap().token }
             .onSuccess { fresh ->
-                profiles.upsert(active.copy(token = fresh, authenticated = true))
+                // As it is now: it may have been edited, or deleted, during the call.
+                profiles.byId(active.id)?.let { profiles.upsert(it.copy(token = fresh, authenticated = true)) }
                 AppLog.log("profile", "token regenerated for '${active.label}'")
                 _state.value = _state.value.copy(
                     busy = false,
@@ -110,13 +128,18 @@ class AccountViewModel @Inject constructor(
     // ---------- account settings ----------
 
     /** Runs [block] against the active server, then reloads so the screen shows server truth. */
-    private fun edit(done: String, block: suspend (ZiplineApi) -> Unit) = viewModelScope.launch {
+    private fun edit(
+        done: String,
+        onDone: () -> Unit = {},
+        block: suspend (ZiplineApi) -> Unit,
+    ) = viewModelScope.launch {
         profiles.awaitReady()
         val active = profiles.activeNow() ?: return@launch
         _state.value = _state.value.copy(busy = true, message = null)
         runCatching { block(clients.api(active)) }.fold(
             onSuccess = {
                 _state.value = _state.value.copy(busy = false, message = done)
+                onDone()
                 load()
             },
             onFailure = { e ->
@@ -149,7 +172,10 @@ class AccountViewModel @Inject constructor(
      * The server requires the current password too (E1067 without it, E1066 if wrong) and drops
      * every *other* session on success, which is why the app's own token keeps working.
      */
-    fun changePassword(current: String, next: String) = edit("Password changed.") { api ->
+    fun changePassword(current: String, next: String, onDone: () -> Unit) = edit(
+        "Password changed.",
+        onDone = { onDone(); loadSessions() },
+    ) { api ->
         api.patchMe(PatchMeBody(password = next, currentPassword = current)).unwrap()
     }
 

@@ -9,7 +9,8 @@ package dev.zipshare.data.net
  */
 fun ZFile.previewUrl(baseUrl: String): String {
     val base = baseUrl.trimEnd('/')
-    // Videos and PDFs get a generated thumbnail; images fall back to the raw file.
+    // Videos and PDFs get a generated thumbnail; images fall back to the raw file. Ask
+    // [hasVisualPreview] first: for anything else the raw file is no picture, only a big download.
     val thumb = thumbnail?.path
     return if (thumb != null) "$base/api/user/files/$thumb/raw" else "$base/api/user/files/$id/raw"
 }
@@ -89,9 +90,11 @@ private val TEXTUAL_TYPES = setOf(
  * so using it showed GIFs as a single frozen frame and every other image at preview resolution.
  * Non-images (a PDF, say) keep the generated thumbnail, since the raw bytes would not render.
  */
-fun ZFile.viewerUrl(baseUrl: String): String =
-    if (type.startsWith("image/")) rawUrl(baseUrl) else previewUrl(baseUrl)
+fun ZFile.viewerUrl(baseUrl: String): String = when {
+    type.startsWith("image/") -> rawUrl(baseUrl)
+    hasVisualPreview() -> previewUrl(baseUrl)
+    else -> ""
+}
 
-/** Opens in the full-screen viewer: images, anything with a thumbnail, and playable media. */
-fun ZFile.hasVisualPreview(): Boolean =
-    type.startsWith("image/") || thumbnail != null || isPlayable()
+/** There is a picture to show. Media without a thumbnail has none, and its raw file can be huge. */
+fun ZFile.hasVisualPreview(): Boolean = type.startsWith("image/") || thumbnail != null

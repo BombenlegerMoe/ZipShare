@@ -22,27 +22,28 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * `encodeDefaults = true` matters: without it the serializer omits any property equal to its
+ * declared default, so a body like `DeleteFolderBody(delete = "folder")` went out with the
+ * field missing and the server rejected it (E1000). That bit three separate request bodies
+ * before being fixed here rather than per-DTO.
+ *
+ * `explicitNulls = false` stays, because for PATCH bodies an absent field means "unchanged" -
+ * only a deliberately built JSON null (see the file-password call) means "clear this".
+ */
+internal val apiJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
+/**
  * One OkHttp client per profile: pinning, cleartext policy and the auth header are all per-profile.
  * There is no global cleartext switch and no shared authenticated client.
  */
 @Singleton
 class ZiplineClients @Inject constructor() {
 
-    /**
-     * `encodeDefaults = true` matters: without it the serializer omits any property equal to its
-     * declared default, so a body like `DeleteFolderBody(delete = "folder")` went out with the
-     * field missing and the server rejected it (E1000). That bit three separate request bodies
-     * before being fixed here rather than per-DTO.
-     *
-     * `explicitNulls = false` stays, because for PATCH bodies an absent field means "unchanged" -
-     * only a deliberately built JSON null (see the file-password call) means "clear this".
-     */
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
     private val pool = ConnectionPool(4, 5, TimeUnit.MINUTES)
     private val apis = ConcurrentHashMap<String, ZiplineApi>()
     private val clients = ConcurrentHashMap<String, OkHttpClient>()
@@ -54,7 +55,7 @@ class ZiplineClients @Inject constructor() {
         Retrofit.Builder()
             .baseUrl(profile.retrofitBase)
             .client(client(profile))
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(apiJson.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(ZiplineApi::class.java)
     }
@@ -126,7 +127,7 @@ class ZiplineClients @Inject constructor() {
         return Retrofit.Builder()
             .baseUrl(profile.retrofitBase)
             .client(client)
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(apiJson.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(ZiplineApi::class.java)
     }

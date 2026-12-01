@@ -17,7 +17,6 @@ import dev.zipshare.data.prefs.SettingsStore
 import dev.zipshare.ui.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -59,9 +58,7 @@ class UploadTextViewModel @Inject constructor(
             profiles.profiles.collect { _state.value = _state.value.copy(profiles = it) }
         }
         viewModelScope.launch {
-            profiles.active
-                .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collect { _state.value = _state.value.copy(active = it) }
+            profiles.active.collect { _state.value = _state.value.copy(active = it) }
         }
     }
 
@@ -91,7 +88,7 @@ class UploadTextViewModel @Inject constructor(
             _state.value = _state.value.copy(uploading = true, error = null, resultUrl = null)
 
             runCatching {
-                val options = settings.current().defaultOptions
+                val options = settings.current().defaultsFor(active.id)
                 val body = s.text.toByteArray(Charsets.UTF_8)
                     .toRequestBody(s.mime.toMediaTypeOrNull())
                 val part = MultipartBody.Part.createFormData("file", "text.${s.extension}", body)
@@ -127,7 +124,7 @@ class UploadTextViewModel @Inject constructor(
                 )
             }.onFailure { e ->
                 if (e is ZiplineException && e.action == ErrorAction.REAUTH) {
-                    profiles.markUnauthenticated(active.id)
+                    profiles.markUnauthenticated(active)
                 }
                 _state.value = _state.value.copy(
                     uploading = false,

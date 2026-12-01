@@ -56,6 +56,7 @@ class UploadEnqueuer @Inject constructor(
             // The password must not reach WorkManager's plaintext Data blob; hand over an id instead.
             // One id per file: each worker removes its own secret when it ends.
             val secretIds = perFileSecrets(uris.size, options.password, secure::putUploadSecret)
+            val stagedFiles = mutableListOf<Uri>()
             val hasSecret = secretIds.first() != null
             val optionsJson = json.encodeToString(
                 UploadOptions.serializer(),
@@ -81,7 +82,7 @@ class UploadEnqueuer @Inject constructor(
                 )
             }
 
-            val requests = uris.mapIndexed { index, original ->
+            fun prepare() = uris.mapIndexed { index, original ->
                 // Resolve name/type from the ORIGINAL content uri, where the ContentResolver still
                 // knows the real mime. A staged copy is a plain file:// and getType() would fall
                 // back to guessing from the extension.
@@ -128,6 +129,7 @@ class UploadEnqueuer @Inject constructor(
                     )
                     Prepared(uri, staged, meta.name, meta.mime, optionsJson)
                 }
+                if (prepared.staged) stagedFiles += prepared.uri
 
                 OneTimeWorkRequestBuilder<UploadWorker>()
                     .setInputData(
@@ -158,7 +160,14 @@ class UploadEnqueuer @Inject constructor(
 
             // Independent requests, not a chain: in a chain one failed file cancels every file
             // after it. The price is that a batch uploads a few files at once.
-            workManager.enqueue(requests)
+            try {
+                workManager.enqueue(prepare())
+            } catch (e: Throwable) {
+                // Nothing was queued, so no worker will ever clean these up.
+                secretIds.filterNotNull().forEach { runCatching { secure.removeUploadSecret(it) } }
+                stagedFiles.forEach { uri -> uri.path?.let { File(it).delete() } }
+                throw e
+            }
             workName
         }
 

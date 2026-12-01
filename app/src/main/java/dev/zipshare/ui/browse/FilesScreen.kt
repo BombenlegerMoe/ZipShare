@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,9 +116,15 @@ fun FilesScreen(
     var confirmBulkDelete by remember { mutableStateOf(false) }
     var moveTarget by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.active?.id, folderId) {
-        if (state.active != null) {
-            vm.setFolderFilter(folderId, folderName)
+    // The folder belongs to the server it was opened on; another one shows all its files.
+    var folderServer by rememberSaveable { mutableStateOf<String?>(null) }
+    val inFolder = folderId != null && (folderServer == null || folderServer == state.active?.serverKey)
+
+    LaunchedEffect(state.active?.serverKey, folderId) {
+        state.active?.let { active ->
+            if (folderServer == null) folderServer = active.serverKey
+            val own = folderServer == active.serverKey
+            vm.setFolderFilter(folderId.takeIf { own }, folderName.takeIf { own })
             vm.loadTags()
             // Needed for the Move action and the detail sheet's folder name; without this the
             // folder list is empty here and Move stays permanently disabled.
@@ -143,6 +150,7 @@ fun FilesScreen(
             baseUrl = base,
             allTags = state.tags,
             folders = state.folders,
+            busy = state.loading,
             onDismiss = { detailFor = null },
             onToggleFavourite = { vm.toggleFavourite(detail) },
             onPatch = { name, maxViews, tags -> vm.patchFile(detail.id, name, maxViews, tags) },
@@ -223,7 +231,7 @@ fun FilesScreen(
                 )
             } else {
                 ShellTopBar(
-                    title = folderName?.let { "Files - $it" } ?: "Files",
+                    title = folderName?.takeIf { inFolder }?.let { "Files - $it" } ?: "Files",
                     profiles = state.profiles,
                     activeLabel = state.active?.label,
                     onMenu = onMenu,

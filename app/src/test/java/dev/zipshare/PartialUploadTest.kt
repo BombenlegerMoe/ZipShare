@@ -158,6 +158,34 @@ class PartialUploadTest {
         assertEquals(2, requests)
     }
 
+    private fun limited() = ZiplineException(0, 429, "limit", "limit", ErrorAction.NONE)
+
+    /** Up to 4.7 every chunk counts: starting over would run into the limit at the same chunk again. */
+    @Test
+    fun `a rate limited chunk is sent again, not the whole file`() = runBlocking {
+        val s = Server47()
+        val starts = mutableListOf<Long>()
+        var refuse = 2
+        val r = PartialUpload.run("srv-limit", 25, 10, waitMs = 1) { c ->
+            starts += c.start
+            if (c.start == 10L && refuse-- > 0) throw limited()
+            s.handle(c, 25)
+        }
+        assertEquals("https://x/u/big.bin", r.files.single().url)
+        assertEquals("0 rejected as token protocol", listOf(0L, 0L, 10L, 10L, 10L, 20L), starts)
+    }
+
+    @Test
+    fun `a limit that never lifts ends in the error`() = runBlocking {
+        val s = Server48()
+        try {
+            PartialUpload.run("srv-limit-forever", 25, 10, waitMs = 1) { if (it.start > 0) throw limited() else s.handle(it, 25) }
+            fail("expected 429")
+        } catch (e: ZiplineException) {
+            assertEquals(429, e.statusCode)
+        }
+    }
+
     @Test
     fun `a file within one chunk is a single final request`() = runBlocking {
         val s = Server48()

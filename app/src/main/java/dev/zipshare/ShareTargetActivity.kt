@@ -136,7 +136,7 @@ class ShareTargetActivity : ComponentActivity() {
                 shorten(link, profile)
                 return@launch
             }
-            val options = cfg.defaultOptions
+            val options = cfg.defaultsFor(profile.id)
             // Copying a big video takes seconds. Back cannot dismiss this, and NonCancellable
             // keeps leaving the screen from dropping the upload half-way through the copy.
             val preparing = AlertDialog.Builder(this@ShareTargetActivity)

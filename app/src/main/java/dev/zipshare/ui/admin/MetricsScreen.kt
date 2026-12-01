@@ -51,7 +51,7 @@ fun MetricsScreen(onMenu: () -> Unit, vm: AdminViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
-    LaunchedEffect(state.active?.id) { if (state.active != null) vm.loadStats() }
+    LaunchedEffect(state.active?.serverKey) { if (state.active != null) vm.loadStats() }
     LaunchedEffect(state.error) { state.error?.let { snackbar.showSnackbar(it); vm.clearError() } }
 
     Scaffold(

@@ -91,18 +91,22 @@ class HomeViewModel @Inject constructor(
         // Must observe the active *selection*, not just the profile list: switching servers from the
         // Servers screen changes only activeId, which would otherwise never reach the dashboard.
         viewModelScope.launch {
-            profiles.active
-                .distinctUntilChanged { old, new -> old?.id == new?.id }
-                .collect { active ->
-                    _state.value = _state.value.copy(
-                        active = active,
-                        stats = null,
-                        recents = emptyList(),
-                        user = null,
-                        syncError = null,
-                    )
-                    refresh()
+            profiles.active.collect { active ->
+                if (active?.serverKey == _state.value.active?.serverKey) {
+                    // Renamed or flagged, still the same server.
+                    _state.value = _state.value.copy(active = active)
+                    return@collect
                 }
+                _state.value = _state.value.copy(
+                    active = active,
+                    folders = emptyList(),
+                    stats = null,
+                    recents = emptyList(),
+                    user = null,
+                    syncError = null,
+                )
+                refresh()
+            }
         }
         viewModelScope.launch {
             // Resolve the suspending read FIRST. Writing
@@ -138,12 +142,12 @@ class HomeViewModel @Inject constructor(
     fun refresh() {
         refreshJob?.cancel()
         val active = profiles.activeNow() ?: run {
-            _state.value = _state.value.copy(stats = null, recents = emptyList(), user = null)
+            _state.value = _state.value.copy(stats = null, recents = emptyList(), user = null, syncing = false)
             return
         }
+        _state.value = _state.value.copy(syncing = true, syncError = null)
         refreshJob = viewModelScope.launch {
             val cfg = settings.current()
-            _state.value = _state.value.copy(syncing = true, syncError = null)
             val api = clients.api(active)
 
             val result = runCatching {
@@ -175,10 +179,7 @@ class HomeViewModel @Inject constructor(
     }
 
     /** The active-profile collector above picks the change up and re-syncs. */
-    fun selectProfile(id: String) {
-        profiles.setActive(id)
-        _state.value = _state.value.copy(folders = emptyList())
-    }
+    fun selectProfile(id: String) = profiles.setActive(id)
 
     fun filesPicked(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -190,7 +191,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val cfg = settings.current()
             // Always start from the saved defaults, so one upload's tweaks never leak into the next.
-            val options = cfg.defaultOptions
+            val options = cfg.defaultsFor(active.id)
             if (cfg.skipUploadSheet) {
                 _state.value = _state.value.copy(options = options, pending = emptyList())
                 runCatching { enqueuer.enqueue(uris, active.id, options) }
@@ -218,7 +219,10 @@ class HomeViewModel @Inject constructor(
     /** Discards per-upload tweaks and restores the saved defaults. */
     fun resetOptionsToDefaults() {
         viewModelScope.launch {
-            _state.value = _state.value.copy(options = settings.current().defaultOptions)
+            val cfg = settings.current()
+            _state.value = _state.value.copy(
+                options = profiles.activeNow()?.let { cfg.defaultsFor(it.id) } ?: cfg.defaultOptions,
+            )
         }
     }
 
@@ -302,11 +306,6 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun sideEffect(profile: Profile, e: Throwable) {
-        if (e !is ZiplineException) return
-        when (e.action) {
-            ErrorAction.REAUTH -> profiles.markUnauthenticated(profile.id)
-            ErrorAction.CLEAR_FOLDER -> viewModelScope.launch { settings.clearDefaultUploadFolder() }
-            else -> Unit
-        }
+        if (e is ZiplineException && e.action == ErrorAction.REAUTH) profiles.markUnauthenticated(profile)
     }
 }

@@ -20,6 +20,9 @@ data class Profile(
     val retrofitBase: String get() = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
 
     val host: String? get() = baseUrl.toHttpUrlOrNull()?.host
+
+    /** Changes when this profile points at another server, which a new address also means. */
+    val serverKey: String get() = "$id $baseUrl"
 }
 
 /** Every caller reads only [message], so the reason travels as the text itself. */
@@ -27,14 +30,15 @@ class BaseUrlException(message: String) : Exception(message)
 
 object BaseUrl {
 
+    private val SCHEMES = listOf("http://", "https://")
+
     /** Parses and normalises a user-typed base url. */
     fun parse(raw: String, allowCleartext: Boolean): Result<HttpUrl> {
         val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isEmpty()) return fail("That is not a valid URL.")
 
         val withScheme =
-            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed
-            else "https://$trimmed"
+            if (SCHEMES.any { trimmed.startsWith(it, ignoreCase = true) }) trimmed else "https://$trimmed"
 
         val url = withScheme.toHttpUrlOrNull() ?: return fail("That is not a valid URL.")
 

@@ -119,6 +119,6 @@ class SearchIndexCoverageTest {
         val FOCUS_TARGET = Regex("""FocusTarget\(\s*(?:id\s*=\s*)?"([a-z_]+)"""")
 
         /** `ViewToggle("Show mimetype", ...)` - a switch nested inside an anchored section. */
-        val VIEW_TOGGLE = Regex("""ViewToggle\("([^"]+)"""")
+        val VIEW_TOGGLE = Regex("""ViewToggle\(\s*"([^"]+)"""")
     }
 }
