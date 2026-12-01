@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -69,6 +71,9 @@ fun VideoPlayer(url: String, client: OkHttpClient, modifier: Modifier = Modifier
     }
 
     DisposableEffect(player) { onDispose { player.release() } }
+    // A floating window only pauses the activity. Stopped means nothing is left to see or to
+    // silence the sound with (no PiP before Android 12, or switched off).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
 
     // Where the video sits on screen, so the system can animate the shrink from the real frame
     // instead of the whole window. Kept as state because it is only known after layout.

@@ -39,11 +39,30 @@ internal fun decodeSettings(text: String): AppSettings =
  * [file] as it is applied over [current]. Exports never carry the default password, so one in the
  * file was planted; and a file must not switch off a lock that protects this device.
  */
-internal fun mergeImported(current: AppSettings, file: AppSettings): AppSettings = file.copy(
+internal fun mergeImported(
+    current: AppSettings,
+    file: AppSettings,
+    servers: Set<String> = emptySet(),
+): AppSettings = file.copy(
     defaultOptions = file.defaultOptions.copy(password = current.defaultOptions.password),
     appLockEnabled = current.appLockEnabled || file.appLockEnabled,
     lockTimeoutSeconds = if (current.appLockEnabled) current.lockTimeoutSeconds else file.lockTimeoutSeconds,
+    // The server's id is local to the device that wrote the file.
+    defaultFolderServer = file.defaultFolderServer?.takeIf { it in servers },
 )
+
+private val exportJson = Json(settingsJson) { prettyPrint = true }
+private val importJson = Json(settingsJson) { isLenient = true }
+
+/** An export can be shared anywhere, so the default password stays out of it. */
+internal fun exportedSettings(settings: AppSettings): String = exportJson.encodeToString(
+    AppSettings.serializer(),
+    settings.copy(defaultOptions = settings.defaultOptions.copy(password = null)),
+)
+
+/** Lenient: fields of another version are skipped. Throws when it is no settings file at all. */
+internal fun parseSettings(text: String): AppSettings =
+    importJson.decodeFromString(AppSettings.serializer(), text)
 
 private val THEMES = setOf("system", "light", "dark")
 private val COMPRESSION_FORMATS = setOf("webp", "jpeg")
@@ -64,6 +83,8 @@ data class AppSettings(
     val deviceCompressionFormat: String = "webp",
     val deviceCompressionQuality: Int = 85,
     val defaultOptions: UploadOptions = UploadOptions.DEFAULT,
+    /** The server the default folder belongs to; null in settings saved before 1.4.18. */
+    val defaultFolderServer: String? = null,
     /** Upload straight away with the saved defaults instead of showing the options sheet. */
     val skipUploadSheet: Boolean = false,
     /** What every "Copy link" button puts on the clipboard. */
@@ -83,6 +104,26 @@ data class AppSettings(
 ) {
     val partialThresholdBytes: Long get() = partialThresholdMiB.toLong() * 1024 * 1024
     val chunkSizeBytes: Long get() = chunkSizeMiB.toLong() * 1024 * 1024
+
+    /** The defaults for an upload to [server]: another server's folder id means nothing there. */
+    fun defaultsFor(server: String): UploadOptions =
+        if (defaultFolderServer == null || defaultFolderServer == server) defaultOptions
+        else defaultOptions.copy(folderId = null)
+
+    /** [server] is the one whose folders were on offer. */
+    fun withDefaults(options: UploadOptions, server: String?) = copy(
+        defaultOptions = options,
+        defaultFolderServer = when (options.folderId) {
+            null -> null
+            defaultOptions.folderId -> defaultFolderServer
+            else -> server
+        },
+    )
+
+    /** After [server] answered that [folderId] does not exist. Any other default folder stays. */
+    fun withoutFolder(server: String, folderId: String?): AppSettings =
+        if (folderId == null || defaultsFor(server).folderId != folderId) this
+        else withDefaults(defaultOptions.copy(folderId = null), null)
 
     /**
      * Every bound in one place, applied on every write and every read.
@@ -142,10 +183,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
      * E4001 (folder not found): drop the folder from the saved defaults, otherwise every later
      * upload keeps aiming at a folder the server deleted.
      */
-    suspend fun clearDefaultUploadFolder() {
-        if (current().defaultOptions.folderId == null) return
-        update { it.copy(defaultOptions = it.defaultOptions.copy(folderId = null)) }
-    }
+    suspend fun clearDefaultUploadFolder(server: String, folderId: String?) =
+        update { it.withoutFolder(server, folderId) }
 
     private fun Preferences.read(): AppSettings =
         this[K_JSON]?.let(::decodeSettings) ?: legacy()

@@ -128,7 +128,7 @@ fun FoldersScreen(
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ZFolder?>(null) }
 
-    LaunchedEffect(state.active?.id) { if (state.active != null) vm.loadFolders() }
+    LaunchedEffect(state.active?.serverKey) { if (state.active != null) vm.loadFolders() }
 
     if (creating) {
         CreateFolderDialog(
@@ -198,7 +198,7 @@ fun UrlsScreen(onMenu: () -> Unit, vm: BrowseViewModel = hiltViewModel()) {
     val base = state.active?.baseUrl.orEmpty().trimEnd('/')
     var creating by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.active?.id) { if (state.active != null) vm.loadUrls() }
+    LaunchedEffect(state.active?.serverKey) { if (state.active != null) vm.loadUrls() }
 
     var deleting by remember { mutableStateOf<ZUrl?>(null) }
     deleting?.let { url ->
@@ -270,7 +270,7 @@ fun UsersScreen(onMenu: () -> Unit, vm: BrowseViewModel = hiltViewModel()) {
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ZLimitedUser?>(null) }
 
-    LaunchedEffect(state.active?.id) {
+    LaunchedEffect(state.active?.serverKey) {
         if (state.active != null) {
             vm.loadUsers()
             vm.loadMe()

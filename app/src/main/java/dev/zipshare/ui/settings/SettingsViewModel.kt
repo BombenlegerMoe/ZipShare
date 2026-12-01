@@ -23,7 +23,9 @@ import dev.zipshare.data.net.profileProblem
 import dev.zipshare.data.net.unwrap
 import dev.zipshare.data.prefs.AppSettings
 import dev.zipshare.data.prefs.SettingsStore
+import dev.zipshare.data.prefs.exportedSettings
 import dev.zipshare.data.prefs.mergeImported
+import dev.zipshare.data.prefs.parseSettings
 import dev.zipshare.log.AppLog
 import dev.zipshare.ui.viewer.readCapped
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +81,9 @@ class SettingsViewModel @Inject constructor(
     /** Folders of the active server, so a default folder can be chosen here. */
     val folders: StateFlow<List<ZFolder>> = _folders
 
+    /** The server [folders] belong to. */
+    private var foldersOf: String? = null
+
     private val _serverVersion = MutableStateFlow<VersionResponse?>(null)
 
     /** What the server reports about itself; null while loading or if the call is refused. */
@@ -90,7 +95,10 @@ class SettingsViewModel @Inject constructor(
             val active = profiles.activeNow() ?: return@launch
             val api = clients.api(active)
             runCatching { api.folders(noIncludeFiles = true).unwrap() }
-                .onSuccess { _folders.value = it }
+                .onSuccess {
+                    foldersOf = active.id
+                    _folders.value = it
+                }
             // Quiet on failure: the version panel is informational, and an older or locked-down
             // instance answering 403 should not put an error in front of the user.
             runCatching { api.version().unwrap() }.onSuccess { _serverVersion.value = it }
@@ -123,7 +131,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setDeviceCompressionQuality(q: Int) = edit { it.copy(deviceCompressionQuality = q) }
 
-    fun setDefaults(options: UploadOptions) = edit { it.copy(defaultOptions = options) }
+    fun setDefaults(options: UploadOptions) = edit { it.withDefaults(options, foldersOf) }
 
     fun setSkipUploadSheet(skip: Boolean) = edit { it.copy(skipUploadSheet = skip) }
 
@@ -136,7 +144,7 @@ class SettingsViewModel @Inject constructor(
     fun setNotifyFailed(on: Boolean) = edit { it.copy(notifyFailed = on) }
 
     fun clearDefaults() = viewModelScope.launch {
-        store.update { it.copy(defaultOptions = UploadOptions.DEFAULT) }
+        store.update { it.withDefaults(UploadOptions.DEFAULT, null) }
         _message.value = "Upload defaults cleared."
     }
 
@@ -252,9 +260,8 @@ class SettingsViewModel @Inject constructor(
      */
     fun exportSettings(onFile: (File) -> Unit) = viewModelScope.launch {
         val current = store.current()
-        val safe = current.copy(defaultOptions = current.defaultOptions.copy(password = null))
         val file = writeExport("zipshare-settings-${System.currentTimeMillis()}.json") {
-            json.encodeToString(AppSettings.serializer(), safe)
+            exportedSettings(current)
         }
         _message.value = "Settings exported as ${file.name}"
         onFile(file)
@@ -271,12 +278,13 @@ class SettingsViewModel @Inject constructor(
                 context.contentResolver.openInputStream(uri)?.use { readImport(it) }
                     ?: error("could not open the file")
             }
-            Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
-                .decodeFromString(AppSettings.serializer(), text)
+            parseSettings(text)
         }
         parsed.fold(
             onSuccess = {
-                store.update { cur -> mergeImported(cur, it) }
+                profiles.awaitReady()
+                val servers = profiles.profiles.value.map { p -> p.id }.toSet()
+                store.update { cur -> mergeImported(cur, it, servers) }
                 AppLog.log("settings", "settings imported from file")
                 _message.value = "Settings imported."
             },

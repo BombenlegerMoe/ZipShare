@@ -1350,6 +1350,8 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             gone = [t for t in TAGS if t["id"] == m.group(1)]
             TAGS = [t for t in TAGS if t["id"] != m.group(1)]
+            for f in FILES:
+                f["tags"] = [t for t in f.get("tags", []) if t["id"] != m.group(1)]
             return self._send(200, gone[0] if gone else {"id": m.group(1), "name": "x"})
 
         if path == "/api/server/clear_temp":

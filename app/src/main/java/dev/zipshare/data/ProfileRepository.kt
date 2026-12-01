@@ -22,6 +22,8 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
 /**
  * Profiles (including tokens) live only in [SecureStore]. Nothing here is logged.
  *
@@ -36,7 +38,6 @@ class ProfileRepository @Inject constructor(
     private val secure: SecureStore,
     private val clients: ZiplineClients,
 ) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // One write at a time, in the order they were made. On the plain IO pool two quick changes
@@ -109,15 +110,37 @@ class ProfileRepository @Inject constructor(
     fun setActive(id: String?) {
         AppLog.log("profile", "active -> '${_profiles.value.firstOrNull { it.id == id }?.label}'")
         _activeId.value = id
-        // Encrypting the write is cheap once warm, but keep it off the caller's thread regardless.
+        save("active server") { secure.putString(KEY_ACTIVE, _activeId.value) }
+    }
+
+    /**
+     * [write] must read the state itself: a retried write then stores the newest, never an old one.
+     * A failing Keystore throws, and nothing above this would catch it.
+     * shortcut: gives up after about two minutes, the change then lives until the app is closed.
+     */
+    private fun save(what: String, write: () -> Unit) {
         scope.launch(writes) {
-            secure.putString(KEY_ACTIVE, id)
+            var wait = 500L
+            repeat(SAVE_TRIES) {
+                val e = try {
+                    write()
+                    return@launch
+                } catch (e: Exception) {
+                    e
+                }
+                AppLog.log("profile", "could not save $what: ${e.javaClass.simpleName}")
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(30_000L)
+            }
         }
     }
 
-    /** E2001: the token is dead - flag the profile so the UI can prompt for a new one. */
-    fun markUnauthenticated(id: String) {
-        byId(id)?.let { upsert(it.copy(authenticated = false)) }
+    /**
+     * E2001: the token is dead - flag the profile so the UI can prompt for a new one. Not when it
+     * was replaced while the request with the old one, in [used], was still running.
+     */
+    fun markUnauthenticated(used: Profile) {
+        byId(used.id)?.takeIf { it.token == used.token }?.let { upsert(it.copy(authenticated = false)) }
     }
 
     /**
@@ -129,7 +152,7 @@ class ProfileRepository @Inject constructor(
         while (true) {
             val e = try {
                 return secure.getString(KEY_PROFILES)
-                    ?.let { json.decodeFromString(ListSerializer(Profile.serializer()), it) }
+                    ?.let { profileJson.decodeFromString(ListSerializer(Profile.serializer()), it) }
                     .orEmpty()
             } catch (e: Exception) {
                 e
@@ -148,15 +171,15 @@ class ProfileRepository @Inject constructor(
     /** Held back until the stored list is known, so a write can never replace an unread one. */
     private fun persist() {
         if (!_ready.value) return
-        scope.launch(writes) {
-            val list = _profiles.value
-            secure.putString(KEY_PROFILES, json.encodeToString(ListSerializer(Profile.serializer()), list))
+        save("servers") {
+            secure.putString(KEY_PROFILES, profileJson.encodeToString(ListSerializer(Profile.serializer()), _profiles.value))
         }
     }
 
     private companion object {
         const val KEY_PROFILES = "profiles_v1"
         const val KEY_ACTIVE = "active_profile"
+        const val SAVE_TRIES = 10
     }
 }
 

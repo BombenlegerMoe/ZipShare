@@ -1,8 +1,8 @@
 package dev.zipshare
 
 import dev.zipshare.data.model.Profile
+import dev.zipshare.data.profileJson
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -14,7 +14,7 @@ import org.junit.Test
  */
 class ProfileMigrationTest {
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = profileJson
 
     @Test
     fun `profile json written by an older build still decodes`() {

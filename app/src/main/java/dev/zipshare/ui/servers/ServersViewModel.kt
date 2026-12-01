@@ -105,7 +105,10 @@ class ServersViewModel @Inject constructor(
     }
 
     fun update(profile: Profile) {
-        _edit.value = _edit.value.copy(profile = profile, urlError = null, result = null)
+        val s = _edit.value
+        // Pins of one address would lock the app out of another.
+        val chain = if (profile.baseUrl == s.profile.baseUrl) s.chain else emptyList()
+        _edit.value = s.copy(profile = profile, urlError = null, result = null, chain = chain)
     }
 
     fun setActive(id: String) = repo.setActive(id)
@@ -122,11 +125,14 @@ class ServersViewModel @Inject constructor(
             _edit.value = _edit.value.copy(result = TestResult(false, it))
             return
         }
+        val baseUrl = url.toString().trimEnd('/')
+        val stored = repo.byId(p.id)
         repo.upsert(
             p.copy(
-                baseUrl = url.toString().trimEnd('/'),
+                baseUrl = baseUrl,
                 label = p.label.ifBlank { url.host },
-                authenticated = true,
+                // A refused token stays refused until it, or the server, is another one.
+                authenticated = p.authenticated || stored?.token != p.token || stored.baseUrl != baseUrl,
             ),
         )
         onDone()
@@ -166,8 +172,14 @@ class ServersViewModel @Inject constructor(
             }
             // Drop the throwaway client built from the unsaved candidate.
             clients.invalidate(candidate.id)
+            if (_edit.value.profile != p) {
+                // Edited meanwhile: this answer is about something else.
+                _edit.value = _edit.value.copy(testing = false)
+                return@launch
+            }
             _edit.value = _edit.value.copy(
                 testing = false,
+                profile = if (result.isSuccess) p.copy(authenticated = true) else p,
                 result = result.fold(
                     onSuccess = { TestResult(true, it) },
                     onFailure = { e ->
@@ -296,6 +308,7 @@ class ServersViewModel @Inject constructor(
             inviteLink = value,
             inviteCode = parsed?.code,
             profile = if (parsed?.baseUrl != null) p.copy(baseUrl = parsed.baseUrl) else p,
+            chain = emptyList(),
             urlError = null,
             signInError = null,
         )
@@ -402,7 +415,9 @@ class ServersViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            runCatching { pinFetcher.fetch(parsed) }
+            val result = runCatching { pinFetcher.fetch(parsed) }
+            if (_edit.value.profile.baseUrl != p.baseUrl) return@launch
+            result
                 .onSuccess { _edit.value = _edit.value.copy(chain = it, chainError = null) }
                 .onFailure {
                     _edit.value = _edit.value.copy(chain = emptyList(), chainError = it.message)

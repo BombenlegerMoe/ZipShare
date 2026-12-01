@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,7 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -410,6 +414,7 @@ private fun NumberSetting(
     enabled: Boolean = true,
 ) {
     var text by remember { mutableStateOf(initial.toString()) }
+    val focus = LocalFocusManager.current
 
     // The settings flow publishes AppSettings() defaults first and the stored value a moment
     // later, so without this the field is seeded from the default and never catches up - it showed
@@ -429,9 +434,11 @@ private fun NumberSetting(
         },
         label = { Text(label) },
         supportingText = supporting?.let { { Text(it) } },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         singleLine = true,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
+        // What was typed may have been out of range; leaving shows the number that counts.
+        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) text = initial.toString() },
     )
 }

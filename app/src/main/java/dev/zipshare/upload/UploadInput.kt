@@ -96,7 +96,8 @@ object UploadInput {
             ?: "application/octet-stream"
 
         val mimeMap = MimeTypeMap.getSingleton()
-        val extension = mimeMap.getExtensionFromMimeType(mime)
+        // "application/octet-stream" means unknown; its "bin" would only break the real name.
+        val extension = mime.takeUnless { it == "application/octet-stream" }?.let(mimeMap::getExtensionFromMimeType)
         // `resolved` already falls back to lastPathSegment, so it is null only when the uri has no
         // path segment either.
         val fileName = ensureExtension(resolved ?: "upload", extension) {

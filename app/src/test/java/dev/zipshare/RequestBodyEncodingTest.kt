@@ -6,7 +6,7 @@ import dev.zipshare.data.net.DeleteFolderBody
 import dev.zipshare.data.net.DeleteUserBody
 import dev.zipshare.data.net.PatchFileBody
 import dev.zipshare.data.net.RegisterBody
-import kotlinx.serialization.json.Json
+import dev.zipshare.data.net.apiJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,13 +23,7 @@ import org.junit.Test
  */
 class RequestBodyEncodingTest {
 
-    /** Mirrors the converter in ZiplineClients. */
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    private val json = apiJson
 
     @Test
     fun `a required field equal to its default is still sent`() {

@@ -15,10 +15,11 @@ import dev.zipshare.data.net.ZiplineApi
 import dev.zipshare.data.net.ZiplineClients
 import dev.zipshare.data.net.unwrap
 import dev.zipshare.ui.callActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,6 +53,30 @@ private val GROUP_NAMES = mapOf(
 
 /** Null on the server until set, so the value itself does not tell that it is a number. */
 private val NULLABLE_NUMBERS = setOf("ratelimitWindow")
+
+/**
+ * Unset is null on the server, and most of these refuse an empty text. Every other text must not
+ * be null, so the two have to be told apart by name.
+ */
+private val NULLABLE_TEXTS = setOf(
+    "coreDefaultDomain", "filesDisabledTypesDefault", "filesDefaultExpiration", "filesMaxExpiration",
+    "websiteTitleLogo", "websiteLoginBackground", "websiteDefaultAvatar", "websiteTos",
+    "oauthDiscordClientId", "oauthDiscordClientSecret", "oauthDiscordRedirectUri",
+    "oauthGoogleClientId", "oauthGoogleClientSecret", "oauthGoogleRedirectUri",
+    "oauthGithubClientId", "oauthGithubClientSecret", "oauthGithubRedirectUri",
+    "oauthOidcClientId", "oauthOidcClientSecret", "oauthOidcAuthorizeUrl", "oauthOidcTokenUrl",
+    "oauthOidcUserinfoUrl", "oauthOidcEndSessionUrl", "oauthOidcRedirectUri",
+    "mfaPasskeysRpID", "mfaPasskeysOrigin", "httpWebhookOnUpload", "httpWebhookOnShorten",
+    "discordWebhookUrl", "discordUsername", "discordAvatarUrl",
+    "discordOnUploadWebhookUrl", "discordOnUploadUsername", "discordOnUploadAvatarUrl", "discordOnUploadContent",
+    "discordOnShortenWebhookUrl", "discordOnShortenUsername", "discordOnShortenAvatarUrl", "discordOnShortenContent",
+)
+
+internal fun SettingEntry.toJson(): JsonElement = when (kind) {
+    SettingKind.BOOLEAN -> JsonPrimitive(current.toBooleanStrictOrNull() ?: false)
+    SettingKind.NUMBER -> JsonPrimitive(current.toDoubleOrNull())
+    SettingKind.TEXT -> if (current.isBlank() && key in NULLABLE_TEXTS) JsonNull else JsonPrimitive(current)
+}
 
 fun groupTitle(group: String): String =
     GROUP_NAMES[group] ?: group.replaceFirstChar { it.uppercase() }
@@ -98,16 +123,18 @@ class AdminViewModel @Inject constructor(
             profiles.profiles.collect { _state.value = _state.value.copy(profiles = it) }
         }
         viewModelScope.launch {
-            profiles.active
-                .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collect {
-                    // Keeping the old server's settings would let Save send them to the new one.
-                    _state.value = AdminState(
-                        profiles = _state.value.profiles,
-                        active = it,
-                        allTime = _state.value.allTime,
-                    )
+            profiles.active.collect {
+                if (it?.serverKey == _state.value.active?.serverKey) {
+                    _state.value = _state.value.copy(active = it)
+                    return@collect
                 }
+                // Keeping the old server's settings would let Save send them to the new one.
+                _state.value = AdminState(
+                    profiles = _state.value.profiles,
+                    active = it,
+                    allTime = _state.value.allTime,
+                )
+            }
         }
     }
 
@@ -123,9 +150,15 @@ class AdminViewModel @Inject constructor(
 
     // ---------- metrics ----------
 
-    fun loadStats(allTime: Boolean = _state.value.allTime) = call { api ->
-        val stats = api.instanceStats(allTime).unwrap()
-        _state.value = _state.value.copy(stats = stats, allTime = allTime)
+    /** A newer choice cancels the older, or its slower answer would win. */
+    private var statsJob: Job? = null
+
+    fun loadStats(allTime: Boolean = _state.value.allTime) {
+        statsJob?.cancel()
+        statsJob = call { api ->
+            val stats = api.instanceStats(allTime).unwrap()
+            _state.value = _state.value.copy(stats = stats, allTime = allTime)
+        }
     }
 
     // ---------- invites ----------
@@ -225,12 +258,6 @@ class AdminViewModel @Inject constructor(
         }
     }
 
-    private fun SettingEntry.toJson(): kotlinx.serialization.json.JsonElement = when (kind) {
-        SettingKind.BOOLEAN -> JsonPrimitive(current.toBooleanStrictOrNull() ?: false)
-        SettingKind.NUMBER -> JsonPrimitive(current.toDoubleOrNull())
-        SettingKind.TEXT -> JsonPrimitive(current)
-    }
-
     private fun JsonObject.toEntries(tampered: List<String>): List<SettingEntry> =
         entries.mapNotNull { (key, element) ->
             val primitive = runCatching { element.jsonPrimitive }.getOrNull() ?: return@mapNotNull null
@@ -253,12 +280,16 @@ class AdminViewModel @Inject constructor(
             )
         }.sortedWith(compareBy({ it.group }, { it.key }))
 
-    /** `saving && l` releases the save spinner on any ending, which only the failure path did. */
-    private fun call(block: suspend (ZiplineApi) -> Unit) =
-        _state.callActive(
+    /** Calls overlap; the first to finish must not end the loading state of the rest. */
+    private var running = 0
+
+    private fun call(block: suspend (ZiplineApi) -> Unit): Job {
+        running++
+        return _state.callActive(
             viewModelScope,
             profiles,
             clients,
-            { l, e -> copy(loading = l, error = e, saving = saving && l) },
-        ) { api, _ -> block(api) }
+            { l, e -> copy(loading = l || running > 1, error = e, saving = saving && (l || running > 1)) },
+        ) { api, _ -> block(api) }.apply { invokeOnCompletion { running-- } }
+    }
 }

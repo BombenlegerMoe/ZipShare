@@ -218,7 +218,7 @@ fun ImageViewerScreen(
 
                     is AsyncImagePainter.State.Error ->
                         Text(
-                            "Could not load this image.",
+                            if (previewUrl.isEmpty()) "No preview for this file." else "Could not load this image.",
                             color = Color.White,
                             modifier = Modifier.align(Alignment.Center),
                         )
