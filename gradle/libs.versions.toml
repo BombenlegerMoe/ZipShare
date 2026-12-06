@@ -4,7 +4,7 @@ agp = "9.5.3"
 # have to match. Hilt and Room still go through it: move them together and let CI confirm.
 kotlin = "2.4.21"
 ksp = "2.3.14"
-hilt = "2.60.1"
+hilt = "2.61"
 hiltExt = "1.4.0"
 coreKtx = "1.19.1"
 lifecycle = "2.8.7"
